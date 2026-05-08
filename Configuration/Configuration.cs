@@ -43,7 +43,7 @@ public class Configuration : IPluginConfiguration
     public bool Enabled { get; set; } = true;
     public bool SuppressNative { get; set; } = true;
     public bool QuietMode { get; set; }
-    public bool TruncateLargeNumbers { get; set; }
+    public bool TruncateLargeNumbers { get; set; } = true;
 
     public float NameplateYOffset { get; set; }
 
@@ -82,7 +82,7 @@ public class Configuration : IPluginConfiguration
         Color = 0xFFB469FF, FontSize = 16f,
         ColorMode = ColorMode.ByAttackType,
         OverrideFloatSpeed = true, FloatSpeed = 80f,
-        ShowIcon = true,
+        ShowIcon = true, MakeCritsBigger = true, CritScale = 1.5f,
         AnimationType = AnimationType.Fountain, FountainSpread = 120f
     };
     public FlyTextTypeConfig AutoAttackConfig { get; set; } = new() { Color = 0xFFFFFFFF, Hidden = true };
@@ -90,30 +90,41 @@ public class Configuration : IPluginConfiguration
     {
         Color = 0xFF00BBFF, FontSize = 32f,
         ColorMode = ColorMode.ByAttackType,
-        MakeCritsBigger = true,
+        MakeCritsBigger = true, CritScale = 1.5f,
         ShowIcon = true,
         AnimationType = AnimationType.Fountain, FountainSpread = 80f
     };
-    public FlyTextTypeConfig IncomingHealConfig { get; set; } = new() { Color = 0xFF00FF00, ShowIcon = true };
+    public FlyTextTypeConfig IncomingHealConfig { get; set; } = new()
+    {
+        Color = 0xFF00FF00,
+        ShowIcon = true, MakeCritsBigger = true, CritScale = 1.5f
+    };
+
+    public FlyTextTypeConfig IncomingDamageConfig { get; set; } = new()
+    {
+        Color = 0xFF5A5AFF,  // 255, 90, 90
+        ColorMode = ColorMode.ByAttackType,
+        ShowIcon = true, MakeCritsBigger = true, CritScale = 1.5f
+    };
 
     public FlyTextTypeConfig HoTConfig { get; set; } = new()
     {
         Color = 0xFF00FF00, FontSize = 20f,
         OverrideFloatSpeed = true, FloatSpeed = 80f,
-        ShowIcon = true,
+        ShowIcon = true, MakeCritsBigger = true, CritScale = 1.5f,
         AnimationType = AnimationType.Fountain, FountainSpread = 120f
     };
 
     public FlyTextTypeConfig BuffConfig { get; set; } = new()
     {
         Color = 0xFFFA6E6E,  // 110, 110, 250
-        ShowIcon = true
+        ShowIcon = true, HideFading = true
     };
 
     public FlyTextTypeConfig DebuffConfig { get; set; } = new()
     {
         Color = 0xFF5A5AFF,  // 255, 90, 90
-        ShowIcon = true
+        ShowIcon = true, HideFading = true
     };
 
     public void Save(IDalamudPluginInterface pi) => pi.SavePluginConfig(this);

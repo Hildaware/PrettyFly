@@ -41,7 +41,7 @@ public sealed class Plugin : IDalamudPlugin
         _flyTextRenderer = new FlyTextRenderer(_flyTextManager, config, gameGui, _fontManager, textureProvider);
 
         var zoneOverlay = new ZoneOverlay(config, pluginInterface);
-        _configWindow = new ConfigWindow(config, pluginInterface, zoneOverlay, _fontManager);
+        _configWindow = new ConfigWindow(config, pluginInterface, zoneOverlay, _fontManager, _flyTextManager);
 
         _windowSystem = new WindowSystem("PrettyFly");
         _windowSystem.AddWindow(_configWindow);

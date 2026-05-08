@@ -15,10 +15,11 @@ public class ConfigWindow : Window
     private readonly ZoneOverlay _zoneOverlay;
     private readonly FontManager _fontManager;
     private readonly UiBuilder _uiBuilder;
+    private readonly FlyTextManager _flyTextManager;
     private SingleFontChooserDialog? _fontChooser;
     private FlyTextTypeConfig? _chooserTarget;
 
-    public ConfigWindow(Configuration.Configuration config, IDalamudPluginInterface pluginInterface, ZoneOverlay zoneOverlay, FontManager fontManager)
+    public ConfigWindow(Configuration.Configuration config, IDalamudPluginInterface pluginInterface, ZoneOverlay zoneOverlay, FontManager fontManager, FlyTextManager flyTextManager)
         : base("PrettyFly Config")
     {
         _config = config;
@@ -26,6 +27,7 @@ public class ConfigWindow : Window
         _zoneOverlay = zoneOverlay;
         _fontManager = fontManager;
         _uiBuilder = (UiBuilder)pluginInterface.UiBuilder;
+        _flyTextManager = flyTextManager;
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(360, 300),
@@ -65,11 +67,15 @@ public class ConfigWindow : Window
             var suppress = _config.SuppressNative;
             if (ImGui.Checkbox("Suppress Native FlyText", ref suppress)) { _config.SuppressNative = suppress; changed = true; }
 
-            var quiet = _config.QuietMode;
-            if (ImGui.Checkbox("Quiet Mode (immune hits only)", ref quiet)) { _config.QuietMode = quiet; changed = true; }
-
             var truncate = _config.TruncateLargeNumbers;
             if (ImGui.Checkbox("Truncate Large Numbers (10k+)", ref truncate)) { _config.TruncateLargeNumbers = truncate; changed = true; }
+
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            var quiet = _config.QuietMode;
+            if (ImGui.Checkbox("Quiet Mode (immune hits only)", ref quiet)) { _config.QuietMode = quiet; changed = true; }
 
             ImGui.Spacing();
             ImGui.Separator();
@@ -114,6 +120,8 @@ public class ConfigWindow : Window
             if (ImGui.SmallButton(editing ? "Stop Editing" : "Edit on Screen"))
                 _zoneOverlay.IsOpen = !_zoneOverlay.IsOpen;
             if (editing) ImGui.PopStyleColor();
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Test")) _flyTextManager.SpawnTest();
 
             ImGui.Spacing();
             ImGui.Separator();
@@ -214,6 +222,9 @@ public class ConfigWindow : Window
         if (ImGui.BeginTabItem("Incoming Damage"))
         {
             ImGui.Spacing();
+            changed |= DrawTypeConfig(_config.IncomingDamageConfig);
+            ImGui.Spacing();
+            ImGui.TextDisabled("Zone");
             changed |= DrawZone(_config.IncomingDamageZone);
             ImGui.EndTabItem();
         }

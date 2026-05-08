@@ -20,6 +20,7 @@ public enum FlyTextType
     Ability,
     HoT,
     IncomingHeal,
+    IncomingDamage,
     Buff,
     Debuff
 }

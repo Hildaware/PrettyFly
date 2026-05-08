@@ -111,9 +111,10 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
         FlyTextType.DoT          => config.DoTConfig,
         FlyTextType.AutoAttack   => config.AutoAttackConfig,
         FlyTextType.Ability      => config.AbilityConfig,
-        FlyTextType.HoT          => config.HoTConfig,
-        FlyTextType.IncomingHeal => config.IncomingHealConfig,
-        FlyTextType.Buff         => config.BuffConfig,
+        FlyTextType.HoT            => config.HoTConfig,
+        FlyTextType.IncomingHeal   => config.IncomingHealConfig,
+        FlyTextType.IncomingDamage => config.IncomingDamageConfig,
+        FlyTextType.Buff           => config.BuffConfig,
         FlyTextType.Debuff       => config.DebuffConfig,
         _                        => null
     };

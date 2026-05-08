@@ -21,6 +21,8 @@ public class FlyTextManager : IDisposable
     private readonly Dictionary<nint, int> _lastAbilityByTarget = new();
     private readonly Queue<nint> _abilityTargetOrder = new();
     private const int AbilityTargetCacheCapacity = 128;
+    private readonly Queue<(FlyTextEntry Entry, float SpawnAt)> _pendingTest = new();
+    private float _testElapsed;
 
     public IReadOnlyList<FlyTextEntry> Entries => _entries;
 
@@ -145,9 +147,10 @@ public class FlyTextManager : IDisposable
         var category = CategorizeNonCombat(kind);
         if (category is null) return;
 
-        var flyTextType = kind is FlyTextKind.Buff or FlyTextKind.BuffFading
-            ? FlyTextType.Buff
-            : (category == FlyTextCategory.IncomingBuffDebuff ? FlyTextType.Debuff : (FlyTextType?)null);
+        var flyTextType = kind is FlyTextKind.Buff or FlyTextKind.BuffFading ? FlyTextType.Buff
+            : category == FlyTextCategory.IncomingBuffDebuff                 ? FlyTextType.Debuff
+            : category == FlyTextCategory.IncomingDamage                     ? FlyTextType.IncomingDamage
+            : (FlyTextType?)null;
 
         var typeConfig = flyTextType.HasValue ? ResolveTypeConfig(flyTextType) : null;
         if (typeConfig?.Hidden == true) return;
@@ -183,12 +186,80 @@ public class FlyTextManager : IDisposable
     private void OnFrameworkUpdate(IFramework framework)
     {
         var delta = (float)framework.UpdateDelta.TotalSeconds;
+
+        if (_pendingTest.Count > 0)
+        {
+            _testElapsed += delta;
+            while (_pendingTest.TryPeek(out var pending) && _testElapsed >= pending.SpawnAt)
+            {
+                _pendingTest.Dequeue();
+                _entries.Add(pending.Entry);
+            }
+        }
+
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             _entries[i].Age += delta;
             if (_entries[i].IsExpired)
                 _entries.RemoveAt(i);
         }
+    }
+
+    public void SpawnTest()
+    {
+        _pendingTest.Clear();
+        _testElapsed = 0f;
+
+        FlyTextEntry[] entries = [
+            MakeTestEntry(FlyTextType.IncomingDamage, "1,234"),
+            MakeTestEntry(FlyTextType.IncomingDamage, "5,678", isCrit: true),
+            MakeTestEntry(FlyTextType.IncomingDamage, "892"),
+            MakeTestEntry(FlyTextType.Buff,           "Protect"),
+            MakeTestEntry(FlyTextType.Buff,           "Rampart"),
+            MakeTestEntry(FlyTextType.Debuff,         "Poison"),
+            MakeTestEntry(FlyTextType.Debuff,         "Slow"),
+            MakeTestEntry(FlyTextType.IncomingHeal,   "3,456"),
+            MakeTestEntry(FlyTextType.IncomingHeal,   "1,234", isCrit: true),
+            MakeTestEntry(FlyTextType.IncomingHeal,   "879")
+        ];
+
+        const float interval = 0.15f;
+        for (var i = 0; i < entries.Length; i++)
+            _pendingTest.Enqueue((entries[i], i * interval));
+    }
+
+    private FlyTextEntry MakeTestEntry(FlyTextType type, string text, bool isCrit = false)
+    {
+        var typeConfig = ResolveTypeConfig(type);
+        var animType = typeConfig?.AnimationType ?? AnimationType.Vertical;
+        var fountainSpread = typeConfig?.FountainSpread ?? 80f;
+        var spawnOffsetX = (float)(Rng.NextDouble() * 2.0 - 1.0) * 20f;
+        var velocityX = animType switch
+        {
+            AnimationType.Fountain => (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread,
+            AnimationType.Float    => (float)(Rng.NextDouble() * 2.0 - 1.0) * 60f,
+            _                       => 0f
+        };
+        var category = type switch
+        {
+            FlyTextType.Buff or FlyTextType.Debuff         => FlyTextCategory.IncomingBuffDebuff,
+            FlyTextType.IncomingHeal or FlyTextType.HoT    => FlyTextCategory.IncomingHeal,
+            _                                               => FlyTextCategory.IncomingDamage
+        };
+        return new FlyTextEntry
+        {
+            Text          = text,
+            Category      = category,
+            FlyTextType   = type,
+            IsCrit        = isCrit,
+            IsDirectHit   = false,
+            ObjectAddress = nint.Zero,
+            Color         = typeConfig?.Color ?? _config.ColorNormal,
+            MaxLifetime   = _config.EntryLifetime,
+            AnimationType = animType,
+            SpawnOffsetX  = spawnOffsetX,
+            VelocityX     = velocityX
+        };
     }
 
     private uint ResolveEntryColor(FlyTextTypeConfig? typeConfig, int actionId, FlyTextKind kind)
@@ -243,9 +314,10 @@ public class FlyTextManager : IDisposable
         FlyTextType.DoT          => _config.DoTConfig,
         FlyTextType.AutoAttack   => _config.AutoAttackConfig,
         FlyTextType.Ability      => _config.AbilityConfig,
-        FlyTextType.HoT          => _config.HoTConfig,
-        FlyTextType.IncomingHeal => _config.IncomingHealConfig,
-        FlyTextType.Buff         => _config.BuffConfig,
+        FlyTextType.HoT           => _config.HoTConfig,
+        FlyTextType.IncomingHeal  => _config.IncomingHealConfig,
+        FlyTextType.IncomingDamage => _config.IncomingDamageConfig,
+        FlyTextType.Buff          => _config.BuffConfig,
         FlyTextType.Debuff       => _config.DebuffConfig,
         _                        => null
     };
@@ -253,7 +325,7 @@ public class FlyTextManager : IDisposable
     private static FlyTextType? DeriveType(FlyTextKind kind, bool isOutgoing, bool isDot, bool isHot)
     {
         if (isHot) return FlyTextType.HoT;
-        if (!isOutgoing) return null;
+        if (!isOutgoing) return FlyTextType.IncomingDamage;
         if (isDot) return FlyTextType.DoT;
         return kind switch
         {
