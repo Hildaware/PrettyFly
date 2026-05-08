@@ -1,6 +1,6 @@
 namespace PrettyFly;
 
-public enum AnimationType { Vertical, Fountain, Bam }
+public enum AnimationType { Vertical, Fountain, Float }
 
 public enum ColorMode { Custom, ByAttackType }
 

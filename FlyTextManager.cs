@@ -19,6 +19,8 @@ public class FlyTextManager : IDisposable
     private readonly CombatEventListener _combatListener;
     private readonly ExcelSheet<LuminaAction>? _actionSheet;
     private readonly Dictionary<nint, int> _lastAbilityByTarget = new();
+    private readonly Queue<nint> _abilityTargetOrder = new();
+    private const int AbilityTargetCacheCapacity = 128;
 
     public IReadOnlyList<FlyTextEntry> Entries => _entries;
 
@@ -75,7 +77,13 @@ public class FlyTextManager : IDisposable
 
         // Cache outgoing ability action IDs per target so DoT ticks can look them up.
         if (isOutgoing && e.ActionId != 0 && flyTextType == FlyTextType.Ability)
+        {
+            if (!_lastAbilityByTarget.ContainsKey(e.TargetAddress))
+                _abilityTargetOrder.Enqueue(e.TargetAddress);
             _lastAbilityByTarget[e.TargetAddress] = e.ActionId;
+            if (_lastAbilityByTarget.Count > AbilityTargetCacheCapacity)
+                _lastAbilityByTarget.Remove(_abilityTargetOrder.Dequeue());
+        }
 
         var effectiveActionId = e.ActionId != 0 ? e.ActionId
             : e.IsDoT && _lastAbilityByTarget.TryGetValue(e.TargetAddress, out var cached) ? cached : 0;
@@ -85,13 +93,16 @@ public class FlyTextManager : IDisposable
 
         var fountainSpread = typeConfig?.FountainSpread ?? 80f;
         var animType = typeConfig?.AnimationType ?? AnimationType.Vertical;
-        if (typeConfig?.BamOnCritOrDh == true && (isCrit || isDh))
-            animType = AnimationType.Bam;
+        if (typeConfig?.MakeCritsBigger == true && (isCrit || isDh))
+            animType = AnimationType.Float;
 
         var spawnOffsetX = (float)(Rng.NextDouble() * 2.0 - 1.0) * 20f;
-        var velocityX = animType == AnimationType.Fountain
-            ? (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread
-            : 0f;
+        var velocityX = animType switch
+        {
+            AnimationType.Fountain => (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread,
+            AnimationType.Float   => (float)(Rng.NextDouble() * 2.0 - 1.0) * 60f,
+            _                      => 0f
+        };
 
         _entries.Add(new FlyTextEntry
         {

@@ -139,7 +139,7 @@ public class ConfigWindow : Window
         if (ImGui.BeginTabItem("Auto-Attacks"))
         {
             ImGui.Spacing();
-            changed |= DrawTypeConfig(_config.AutoAttackConfig);
+            changed |= DrawTypeConfig(_config.AutoAttackConfig, showIcon: false);
             ImGui.EndTabItem();
         }
 
@@ -209,7 +209,7 @@ public class ConfigWindow : Window
             _config.Save(_pluginInterface);
     }
 
-    private static bool DrawTypeConfig(FlyTextTypeConfig cfg)
+    private static bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true)
     {
         var changed = false;
 
@@ -224,17 +224,21 @@ public class ConfigWindow : Window
         ImGui.SetNextItemWidth(150);
         if (ImGui.DragFloat("Font Size", ref fontSize, 0.5f, 8f, 72f, "%.0f px")) { cfg.FontSize = fontSize; changed = true; }
 
-        var showIcon = cfg.ShowIcon;
-        if (ImGui.Checkbox("Show Action Icon", ref showIcon)) { cfg.ShowIcon = showIcon; changed = true; }
+        if (showIcon)
+        {
+            var icon = cfg.ShowIcon;
+            if (ImGui.Checkbox("Show Icon", ref icon)) { cfg.ShowIcon = icon; changed = true; }
+        }
 
         var colorMode = (int)cfg.ColorMode;
         ImGui.SetNextItemWidth(150);
         if (ImGui.Combo("Color Mode", ref colorMode, "Custom\0By Attack Type\0")) { cfg.ColorMode = (ColorMode)colorMode; changed = true; }
 
-        ImGui.BeginDisabled(cfg.ColorMode == ColorMode.ByAttackType);
-        var color = UintToVec4(cfg.Color);
-        if (ImGui.ColorEdit4("Color", ref color)) { cfg.Color = Vec4ToUint(color); changed = true; }
-        ImGui.EndDisabled();
+        if (cfg.ColorMode == ColorMode.Custom)
+        {
+            var color = UintToVec4(cfg.Color);
+            if (ImGui.ColorEdit4("Color", ref color)) { cfg.Color = Vec4ToUint(color); changed = true; }
+        }
 
         ImGui.Spacing();
 
@@ -258,18 +262,7 @@ public class ConfigWindow : Window
             ImGui.Indent();
             var scale = cfg.CritScale;
             ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Crit Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
-            ImGui.Unindent();
-        }
-
-        var bamOnCritOrDh = cfg.BamOnCritOrDh;
-        if (ImGui.Checkbox("Bam on Crit / Direct Hit", ref bamOnCritOrDh)) { cfg.BamOnCritOrDh = bamOnCritOrDh; changed = true; }
-        if (cfg.BamOnCritOrDh)
-        {
-            ImGui.Indent();
-            var bamPeak = cfg.BamPeakScale;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Bam Peak Scale##bam", ref bamPeak, 0.05f, 0.5f, 4.0f, "%.2fx")) { cfg.BamPeakScale = bamPeak; changed = true; }
+            if (ImGui.DragFloat("Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
             ImGui.Unindent();
         }
 
@@ -279,7 +272,7 @@ public class ConfigWindow : Window
 
         var animType = (int)cfg.AnimationType;
         ImGui.SetNextItemWidth(150);
-        if (ImGui.Combo("Animation", ref animType, "Vertical\0Fountain\0Bam\0"))
+        if (ImGui.Combo("Animation", ref animType, "Vertical\0Fountain\0Float\0"))
         {
             cfg.AnimationType = (AnimationType)animType;
             changed = true;
@@ -291,15 +284,6 @@ public class ConfigWindow : Window
             var fSpread = cfg.FountainSpread;
             ImGui.SetNextItemWidth(150);
             if (ImGui.DragFloat("Fountain Width", ref fSpread, 1f, 0f, 500f, "%.0f px/s")) { cfg.FountainSpread = fSpread; changed = true; }
-            ImGui.Unindent();
-        }
-
-        if (cfg.AnimationType == AnimationType.Bam && !cfg.BamOnCritOrDh)
-        {
-            ImGui.Indent();
-            var bamPeak = cfg.BamPeakScale;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Bam Peak Scale##anim", ref bamPeak, 0.05f, 0.5f, 4.0f, "%.2fx")) { cfg.BamPeakScale = bamPeak; changed = true; }
             ImGui.Unindent();
         }
 

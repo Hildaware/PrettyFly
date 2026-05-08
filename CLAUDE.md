@@ -19,141 +19,85 @@ dotnet build -c Release
 
 # Clean build artifacts
 dotnet clean
-
-# Build and create output in bin/Debug/
-dotnet build PrettyFly.csproj
 ```
 
-**Development Note:** The project uses `Dalamud.NET.Sdk` for plugin tooling. Build artifacts are output to `bin/Debug/` (Debug) or `bin/Release/` (Release). The plugin relies on a local Dalamud SDK installation at `../dalamud/` (or via `DALAMUD_HOME` environment variable).
+**Development Note:** The project uses `Dalamud.NET.Sdk` for plugin tooling. Build artifacts go to `bin/Debug/` or `bin/Release/`. The plugin relies on a local Dalamud SDK installation at `../dalamud/` (or via `DALAMUD_HOME` environment variable).
 
 ## Architecture & Key Components
 
 ### High-Level Flow
 
-The plugin follows a standard Dalamud plugin architecture with event-driven data flow:
+1. **Combat Event Capture** (`GameInterop/Hooks.cs` — class `CombatEventListener`): Hooks `AddToScreenLogWithScreenLogKind` to intercept combat events before the game renders them. Fires `OnFlyText` events with a `FlyTextEvent` record struct. Handles DoT source remapping (game reports source==target for ticks) and HoT source remapping for party members.
 
-1. **Combat Event Capture** (`CombatEventListener.cs`): Uses a game interop hook on `AddToScreenLogWithScreenLogKind` to intercept all combat damage/healing events before they are rendered by the game.
+2. **Event Processing & Entry Creation** (`FlyTextManager.cs`):
+   - Subscribes to `CombatEventListener.OnFlyText` (numeric combat events) and `IFlyTextGui.FlyTextCreated` (non-combat: buffs, debuffs, miss, dodge)
+   - Categorizes events (`FlyTextCategory`), derives type (`FlyTextType`), resolves colors
+   - Caches outgoing ability action IDs per-target (`_lastAbilityByTarget`) so DoT ticks can look up their source ability
+   - Resolves icon IDs via Lumina `Action` sheet
+   - Maintains `_entries` list; `OnFrameworkUpdate` increments `Age` and removes expired entries
 
-2. **Event Processing & Entry Creation** (`FlyTextManager.cs`): 
-   - Processes raw combat events into `FlyTextEntry` objects with categorization (outgoing/incoming damage/heal/buffs)
-   - Derives text type (DoT, Auto-attack, Ability, HoT, etc.)
-   - Resolves colors based on configuration (custom or by attack type/element)
-   - Caches action IDs to associate DoT ticks with their source abilities
-   - Maintains a list of active entries that expire based on `EntryLifetime`
+3. **Rendering** (`FlyTextRenderer.cs`):
+   - Renders entries to the foreground ImGui draw list each frame
+   - Three animation modes: `Vertical` (linear float), `Fountain` (parabolic arc with horizontal spread), `Bam` (scale punch + slow drift — triggers on crit/DH when `BamOnCritOrDh` is set)
+   - Resolves anchor: outgoing damage/heal tracks the target's nameplate world position via `MemoryHelpers.GetNamePlateWorldPosition`; incoming events use fixed `FlyTextZone` positions
+   - Renders drop shadow + 8-offset border + main text; optionally draws action icon to the left
 
-3. **Rendering** (`FlyTextRenderer.cs`): 
-   - Renders entries to the foreground ImGui draw list
-   - Resolves anchor positions (nameplates for outgoing, fixed zones for incoming)
-   - Applies animation types (Vertical linear float or Fountain with parabolic arc)
-   - Handles text scaling, alpha fading, drop shadows, and borders
+4. **Configuration** (`Configuration/Configuration.cs`): Contains `Configuration`, `FlyTextTypeConfig`, and `FlyTextZone` in one file.
 
-4. **UI/Configuration** (`ConfigWindow.cs`, `ZoneOverlay.cs`): 
-   - ImGui-based configuration window with tabbed interface
-   - Visual zone overlay for positioning incoming text anchors
-   - Settings persist via Dalamud plugin configuration system
+5. **UI** (`UI/ConfigWindow.cs`, `UI/ZoneOverlay.cs`): ImGui config window and draggable zone positioning overlay. Zone overlay is toggled via `/pfw` command.
 
 ### Core Data Structures
 
-- **`FlyTextEntry`**: Represents a single floating text instance with position, color, animation state, and lifetime
-- **`FlyTextTypeConfig`**: Configuration for a specific damage type (DoT, Ability, HoT, etc.) with font size, color mode, animation type, and crit scaling
-- **`Configuration`**: Plugin-wide settings including enabled state, suppression flag, zone positions, color palettes for attack types/elements, and per-type configs
-- **`FlyTextEvent`** (in `CombatEventListener`): Record struct capturing raw combat event data passed through the hook
+- **`FlyTextEntry`** (`FlyTextEntry.cs`): Single floating text instance — position, color, animation state, lifetime, icon ID
+- **`FlyTextTypeConfig`**: Per-type settings: `FontSize`, `Color`, `ColorMode`, `AnimationType`, `FountainSpread`, `OverrideFloatSpeed`, `FloatSpeed`, `MakeCritsBigger`, `CritScale`, `ShowIcon`, `BamOnCritOrDh`, `BamPeakScale`, `Hidden`
+- **`Configuration`**: Global settings — `Enabled`, `SuppressNative`, `QuietMode`, `TruncateLargeNumbers`, `EntryLifetime`, `FloatSpeed`, `NameplateYOffset`, `AttachIncomingHealToNameplate`, zone positions, color palettes, and per-type configs
 
-### Enums
+### Enums (`Enums.cs`)
 
-- **`FlyTextType`**: Damage type classification (DoT, AutoAttack, Ability, HoT, IncomingHeal)
-- **`FlyTextCategory`**: Categorization for positioning (OutgoingDamage, OutgoingHeal, IncomingDamage, IncomingHeal, IncomingBuffDebuff)
-- **`AnimationType`**: Vertical (linear float) or Fountain (parabolic with horizontal spread)
-- **`ColorMode`**: Custom (single color) or ByAttackType (dynamically selected by weapon/spell type or element)
-
-### Key Supporting Classes
-
-- **`CombatEventListener`**: Game interop hook that fires `OnFlyText` events
-- **`FontManager`**: Manages ImGui font atlas with custom Miedinger.ttf font at 48px baked size
-- **`NamePlateHelper`**: Unsafe helper to get world/nameplate positions from game object addresses
-- **`ZoneOverlay`**: Draggable visual overlay for positioning text zones
+- **`FlyTextType`**: `DoT`, `AutoAttack`, `Ability`, `HoT`, `IncomingHeal`
+- **`FlyTextCategory`**: `OutgoingDamage`, `OutgoingHeal`, `IncomingDamage`, `IncomingHeal`, `IncomingBuffDebuff`
+- **`AnimationType`**: `Vertical`, `Fountain`, `Bam`
+- **`ColorMode`**: `Custom`, `ByAttackType`
 
 ### Entry Lifecycle
 
-1. Combat event is fired from the hook
-2. `FlyTextManager.OnFlyText()` processes it: categorizes, derives type, resolves colors
-3. `FlyTextEntry` is added to the active entries list
-4. Each frame, `FlyTextRenderer.Draw()` renders all entries and `FlyTextManager.OnFrameworkUpdate()` increments age
-5. When `Age >= MaxLifetime`, entry is removed from the list
-
-## Configuration
-
-Plugin configuration is persisted in Dalamud's plugin config system (serialized via `Configuration.cs`). Key settings:
-
-- **Enabled**: Master toggle
-- **SuppressNative**: Hide game's native fly text when plugin is active
-- **Zone Positions**: Three configurable zones for incoming damage, heals, and buffs/debuffs
-- **Color Palettes**: Attack type colors (Physical/Magic/Darkness), element colors (Fire/Ice/Wind/Earth/Thunder/Water/Holy)
-- **Type Configs**: Per-damage-type customization (font size, color mode, animation, float speed, crit scaling)
-
-## Dalamud Integration Points
-
-- **`IDalamudPluginInterface`**: Plugin lifecycle, config persistence, UI builder
-- **`IFlyTextGui`**: Hook to native fly text events (supplement to combat event hook)
-- **`IGameGui`**: Screen/world coordinate conversions for positioning
-- **`IObjectTable`**: Access to game objects for position lookups
-- **`IFramework`**: Per-frame update event for animation aging
-- **`ICommandManager`**: `/prettyfly` chat command to toggle config window
-- **`IGameInteropProvider`**: Signature-based function hooking for combat events
-- **`IDataManager`**: Access to Lumina Excel sheets for action/aspect data
+1. Hook fires → `FlyTextManager.OnFlyText()` or `OnFlyTextCreated()` categorizes and creates a `FlyTextEntry`
+2. Each frame: `FlyTextRenderer.Draw()` renders all entries; `OnFrameworkUpdate` ages and prunes them
+3. Entry expires when `Age >= MaxLifetime`
 
 ## Important Notes
 
-- **Unsafe Code**: Project enables `AllowUnsafeBlocks` for interop with `Character*` and `GameObject*` pointers
-- **Nullable Reference Types**: Enabled with warnings-as-errors to catch null issues early
-- **Color Packing**: ARGB format used throughout (A<<24 | B<<16 | G<<8 | R)
-- **DoT Tracking**: Outgoing ability action IDs are cached per-target to correctly identify DoT ticks from the same cast
-- **Hot/Periodic Heal Handling**: Game reports periodic heals as originating from the recipient (source==target); the hook remaps these to the local player when they're on party members
-
-## Project Structure
-
-```
-PrettyFly/
-├── Plugin.cs                   # Entry point, DI setup, lifecycle
-├── FlyTextManager.cs           # Core event processing and entry lifecycle
-├── FlyTextRenderer.cs          # ImGui rendering logic
-├── CombatEventListener.cs      # Game interop hook for combat events
-├── ConfigWindow.cs             # ImGui settings panel
-├── ZoneOverlay.cs              # Visual zone positioning overlay
-├── Configuration.cs            # Serializable config classes
-├── FontManager.cs              # ImGui font atlas management
-├── NamePlateHelper.cs          # Unsafe helpers for position lookup
-├── GlobalUsings.cs             # Global using directives
-├── *Type.cs                    # Enum definitions (FlyTextType, FlyTextCategory, AnimationType, ColorMode)
-├── FlyTextEntry.cs             # Data model for a single text instance
-├── FlyTextZone.cs              # Serializable position container
-├── PrettyFly.csproj            # Project file
-├── PrettyFly.sln               # Solution file
-├── PrettyFly.json              # Plugin manifest
-├── packages.lock.json          # NuGet lock file
-└── Media/
-    └── Fonts/
-        └── Miedinger.ttf       # Custom font asset
-```
-
-## Dependencies
-
-- **Dalamud.NET.Sdk 15.0.0**: Plugin framework and tooling
-- **Colourful 3.2.0**: Color space conversions (imported but may not be actively used in current version)
+- **Unsafe Code**: `AllowUnsafeBlocks` is enabled; `GameInterop/MemoryHelpers.cs` reads `GameObject*` pointers directly. Field offsets can shift on game patches — isolate all game-memory changes there.
+- **Hook fragility**: The `AddToScreenLogWithScreenLogKind` signature in `GameInterop/Hooks.cs` will break on game patches. All hook changes are isolated to that file.
+- **Color Packing**: ImGui `IM_COL32` format: `A<<24 | B<<16 | G<<8 | R` (not standard ARGB/RGBA).
+- **Nullable Reference Types**: Enabled with warnings-as-errors.
+- **DoT Tracking**: `_lastAbilityByTarget` caches outgoing ability action IDs per target so DoT ticks (which carry `actionId == 0`) can still resolve their source ability's icon and element color.
+- **QuietMode**: When enabled, suppresses all numeric combat events (`Val1 != 0`) except `Invulnerable`/`DebuffInvulnerable`. Useful for parsing overlays that already show numbers.
 
 ## Development Workflow
 
-When modifying PrettyFly:
+**Adding a new damage type:**
+1. Add enum value to `FlyTextType` in `Enums.cs`
+2. Add case in `DeriveType()` in `FlyTextManager.cs`
+3. Add default `FlyTextTypeConfig` property in `Configuration/Configuration.cs`
+4. Add case in `ResolveTypeConfig()` in both `FlyTextManager.cs` and `FlyTextRenderer.cs`
 
-1. **Adding a new damage type**: Define enum value in `FlyTextType`, add case handling in `DeriveType()`, add default `FlyTextTypeConfig` in `Configuration`, add rendering logic in `FlyTextRenderer.ResolveTypeConfig()`
-2. **Adjusting colors/animations**: Modify `FlyTextTypeConfig` defaults or UI in `ConfigWindow` to expose new knobs
-3. **Changing zone positioning**: Update `FlyTextZone` properties, zone enum cases, and rendering anchor resolution in `FlyTextRenderer.ResolveAnchor()`
-4. **Hooking new combat events**: Modify `CombatEventListener.Detour()` logic and event classification in `FlyTextManager.Categorize()` / `CategorizeNonCombat()`
+**Adding a new animation type:**
+1. Add enum value to `AnimationType` in `Enums.cs`
+2. Add `case` in `FlyTextRenderer.Draw()` switch for position calculation
+3. Add relevant fields to `FlyTextTypeConfig` and `FlyTextEntry` if needed
+
+**Changing zone positioning:** Update `FlyTextZone` properties, add zone property to `Configuration`, and update `ResolveAnchor()` in `FlyTextRenderer.cs`.
+
+**Hooking new combat events:** Modify `CombatEventListener.Detour()` in `GameInterop/Hooks.cs` and event classification in `FlyTextManager.Categorize()` / `CategorizeNonCombat()`.
 
 ## Testing Locally
 
-- Build the project in Debug mode
-- Copy build output to your local Dalamud plugin directory (typically `%APPDATA%\XIVLauncher\addon\Hooks\dev\`)
+- Build in Debug mode and copy output to `%APPDATA%\XIVLauncher\addon\Hooks\dev\`
 - Launch FFXIV and reload plugins in-game
-- Use `/prettyfly` command to open config window and `/pfw` for zone editor (zone overlay toggles on demand)
+- `/prettyfly` opens the config window; `/pfw` toggles the zone overlay editor
 
+
+## Code Standards
+
+- Never trailing comma

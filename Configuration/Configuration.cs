@@ -28,8 +28,6 @@ public class FlyTextTypeConfig
     public bool MakeCritsBigger { get; set; }
     public float CritScale { get; set; } = 1.4f;
     public bool ShowIcon { get; set; }
-    public bool BamOnCritOrDh { get; set; }
-    public float BamPeakScale { get; set; } = 1.5f;
     public AnimationType AnimationType { get; set; } = AnimationType.Vertical;
     public float FountainSpread { get; set; } = 80f;
 }
@@ -81,6 +79,7 @@ public class Configuration : IPluginConfiguration
         Color = 0xFFB469FF, FontSize = 16f,
         ColorMode = ColorMode.ByAttackType,
         OverrideFloatSpeed = true, FloatSpeed = 80f,
+        ShowIcon = true,
         AnimationType = AnimationType.Fountain, FountainSpread = 120f
     };
     public FlyTextTypeConfig AutoAttackConfig { get; set; } = new() { Color = 0xFFFFFFFF, Hidden = true };
@@ -89,15 +88,16 @@ public class Configuration : IPluginConfiguration
         Color = 0xFF00BBFF, FontSize = 32f,
         ColorMode = ColorMode.ByAttackType,
         MakeCritsBigger = true,
-        BamOnCritOrDh = true, BamPeakScale = 1.5f,
+        ShowIcon = true,
         AnimationType = AnimationType.Fountain, FountainSpread = 80f
     };
-    public FlyTextTypeConfig IncomingHealConfig { get; set; } = new() { Color = 0xFF00FF00 };
+    public FlyTextTypeConfig IncomingHealConfig { get; set; } = new() { Color = 0xFF00FF00, ShowIcon = true };
 
     public FlyTextTypeConfig HoTConfig { get; set; } = new()
     {
         Color = 0xFF00FF00, FontSize = 20f,
         OverrideFloatSpeed = true, FloatSpeed = 80f,
+        ShowIcon = true,
         AnimationType = AnimationType.Fountain, FountainSpread = 120f
     };
 
