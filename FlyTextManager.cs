@@ -145,16 +145,38 @@ public class FlyTextManager : IDisposable
         var category = CategorizeNonCombat(kind);
         if (category is null) return;
 
+        var flyTextType = kind is FlyTextKind.Buff or FlyTextKind.BuffFading
+            ? FlyTextType.Buff
+            : (category == FlyTextCategory.IncomingBuffDebuff ? FlyTextType.Debuff : (FlyTextType?)null);
+
+        var typeConfig = flyTextType.HasValue ? ResolveTypeConfig(flyTextType) : null;
+        if (typeConfig?.Hidden == true) return;
+        if (typeConfig?.HideFading == true && kind is FlyTextKind.BuffFading or FlyTextKind.DebuffFading) return;
+
+        var animType = typeConfig?.AnimationType ?? AnimationType.Vertical;
+        var fountainSpread = typeConfig?.FountainSpread ?? 80f;
+        var spawnOffsetX = (float)(Rng.NextDouble() * 2.0 - 1.0) * 20f;
+        var velocityX = animType switch
+        {
+            AnimationType.Fountain => (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread,
+            AnimationType.Float    => (float)(Rng.NextDouble() * 2.0 - 1.0) * 60f,
+            _                       => 0f
+        };
+
         _entries.Add(new FlyTextEntry
         {
             Text          = BuildText(kind, val1, text1),
             Category      = category.Value,
-            FlyTextType   = null,
+            FlyTextType   = flyTextType,
             IsCrit        = false,
             IsDirectHit   = false,
             ObjectAddress = nint.Zero,
-            Color         = ResolveColor(kind),
-            MaxLifetime   = _config.EntryLifetime
+            IconId        = icon,
+            Color         = ResolveEntryColor(typeConfig, 0, kind),
+            MaxLifetime   = _config.EntryLifetime,
+            AnimationType = animType,
+            SpawnOffsetX  = spawnOffsetX,
+            VelocityX     = velocityX
         });
     }
 
@@ -223,6 +245,8 @@ public class FlyTextManager : IDisposable
         FlyTextType.Ability      => _config.AbilityConfig,
         FlyTextType.HoT          => _config.HoTConfig,
         FlyTextType.IncomingHeal => _config.IncomingHealConfig,
+        FlyTextType.Buff         => _config.BuffConfig,
+        FlyTextType.Debuff       => _config.DebuffConfig,
         _                        => null
     };
 

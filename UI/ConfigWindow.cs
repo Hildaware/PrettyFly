@@ -221,6 +221,25 @@ public class ConfigWindow : Window
         if (ImGui.BeginTabItem("Buffs / Debuffs"))
         {
             ImGui.Spacing();
+            if (ImGui.CollapsingHeader("Buffs"))
+            {
+                ImGui.Spacing();
+                ImGui.PushID("buff");
+                changed |= DrawTypeConfig(_config.BuffConfig, showColorMode: false, showCritOptions: false, showFadingOption: true);
+                ImGui.PopID();
+            }
+
+            ImGui.Spacing();
+            if (ImGui.CollapsingHeader("Debuffs"))
+            {
+                ImGui.Spacing();
+                ImGui.PushID("debuff");
+                changed |= DrawTypeConfig(_config.DebuffConfig, showColorMode: false, showCritOptions: false, showFadingOption: true);
+                ImGui.PopID();
+            }
+
+            ImGui.Spacing();
+            ImGui.TextDisabled("Zone");
             changed |= DrawZone(_config.IncomingBuffDebuffZone);
             ImGui.EndTabItem();
         }
@@ -231,12 +250,18 @@ public class ConfigWindow : Window
             _config.Save(_pluginInterface);
     }
 
-    private bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true)
+    private bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true, bool showColorMode = true, bool showCritOptions = true, bool showFadingOption = false)
     {
         var changed = false;
 
         var hidden = cfg.Hidden;
         if (ImGui.Checkbox("Hide", ref hidden)) { cfg.Hidden = hidden; changed = true; }
+
+        if (showFadingOption)
+        {
+            var hideFading = cfg.HideFading;
+            if (ImGui.Checkbox("Hide Fading Message", ref hideFading)) { cfg.HideFading = hideFading; changed = true; }
+        }
 
         ImGui.Spacing();
 
@@ -272,11 +297,14 @@ public class ConfigWindow : Window
         ImGui.SetNextItemWidth(150);
         if (ImGui.DragFloat("Font Size", ref fontSize, 0.5f, 8f, 72f, "%.0f px")) { cfg.FontSize = fontSize; changed = true; }
 
-        var colorMode = (int)cfg.ColorMode;
-        ImGui.SetNextItemWidth(150);
-        if (ImGui.Combo("Color Mode", ref colorMode, "Custom\0By Attack Type\0")) { cfg.ColorMode = (ColorMode)colorMode; changed = true; }
+        if (showColorMode)
+        {
+            var colorMode = (int)cfg.ColorMode;
+            ImGui.SetNextItemWidth(150);
+            if (ImGui.Combo("Color Mode", ref colorMode, "Custom\0By Attack Type\0")) { cfg.ColorMode = (ColorMode)colorMode; changed = true; }
+        }
 
-        if (cfg.ColorMode == ColorMode.Custom)
+        if (!showColorMode || cfg.ColorMode == ColorMode.Custom)
         {
             var color = UintToVec4(cfg.Color);
             if (ImGui.ColorEdit4("Color", ref color)) { cfg.Color = Vec4ToUint(color); changed = true; }
@@ -312,15 +340,18 @@ public class ConfigWindow : Window
             if (ImGui.Checkbox("Show Icon", ref icon)) { cfg.ShowIcon = icon; changed = true; }
         }
 
-        var crits = cfg.MakeCritsBigger;
-        if (ImGui.Checkbox("Emphasize Crits", ref crits)) { cfg.MakeCritsBigger = crits; changed = true; }
-        if (cfg.MakeCritsBigger)
+        if (showCritOptions)
         {
-            ImGui.Indent();
-            var scale = cfg.CritScale;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
-            ImGui.Unindent();
+            var crits = cfg.MakeCritsBigger;
+            if (ImGui.Checkbox("Emphasize Crits", ref crits)) { cfg.MakeCritsBigger = crits; changed = true; }
+            if (cfg.MakeCritsBigger)
+            {
+                ImGui.Indent();
+                var scale = cfg.CritScale;
+                ImGui.SetNextItemWidth(150);
+                if (ImGui.DragFloat("Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
+                ImGui.Unindent();
+            }
         }
 
         var overrideSpeed = cfg.OverrideFloatSpeed;

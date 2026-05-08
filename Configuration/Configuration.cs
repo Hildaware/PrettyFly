@@ -21,6 +21,7 @@ public class FlyTextZone
 public class FlyTextTypeConfig
 {
     public bool Hidden { get; set; }
+    public bool HideFading { get; set; }
     public float FontSize { get; set; } = 24f;
     public uint Color { get; set; } = 0xFFFFFFFF;
     public ColorMode ColorMode { get; set; } = ColorMode.Custom;
@@ -101,6 +102,18 @@ public class Configuration : IPluginConfiguration
         OverrideFloatSpeed = true, FloatSpeed = 80f,
         ShowIcon = true,
         AnimationType = AnimationType.Fountain, FountainSpread = 120f
+    };
+
+    public FlyTextTypeConfig BuffConfig { get; set; } = new()
+    {
+        Color = 0xFFFA6E6E,  // 110, 110, 250
+        ShowIcon = true
+    };
+
+    public FlyTextTypeConfig DebuffConfig { get; set; } = new()
+    {
+        Color = 0xFF5A5AFF,  // 255, 90, 90
+        ShowIcon = true
     };
 
     public void Save(IDalamudPluginInterface pi) => pi.SavePluginConfig(this);

@@ -19,5 +19,7 @@ public enum FlyTextType
     AutoAttack,
     Ability,
     HoT,
-    IncomingHeal
+    IncomingHeal,
+    Buff,
+    Debuff
 }

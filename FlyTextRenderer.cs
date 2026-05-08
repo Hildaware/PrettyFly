@@ -113,6 +113,8 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
         FlyTextType.Ability      => config.AbilityConfig,
         FlyTextType.HoT          => config.HoTConfig,
         FlyTextType.IncomingHeal => config.IncomingHealConfig,
+        FlyTextType.Buff         => config.BuffConfig,
+        FlyTextType.Debuff       => config.DebuffConfig,
         _                        => null
     };
 
