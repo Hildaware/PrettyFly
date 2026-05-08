@@ -14,21 +14,23 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
     public void Draw()
     {
         if (!config.Enabled) return;
-        if (!fontManager.Ready) return;
 
         var drawList = ImGui.GetForegroundDrawList();
         var bakedSize = FontManager.AtlasBakedSize;
 
-        using (fontManager.Push())
+        foreach (var entry in manager.Entries)
         {
-            var font = ImGui.GetFont();
+            var anchor = ResolveAnchor(entry);
+            if (anchor is null) continue;
 
-            foreach (var entry in manager.Entries)
+            var typeConfig = ResolveTypeConfig(entry);
+            var fontHandle = fontManager.GetHandle(typeConfig?.CustomFont);
+            if (!fontHandle.Available) continue;
+
+            using (fontHandle.Push())
             {
-                var anchor = ResolveAnchor(entry);
-                if (anchor is null) continue;
+                var font = ImGui.GetFont();
 
-                var typeConfig = ResolveTypeConfig(entry);
                 var floatSpeed = typeConfig?.OverrideFloatSpeed == true ? typeConfig.FloatSpeed : config.FloatSpeed;
                 var baseSize = typeConfig?.FontSize ?? 24f;
                 var effectiveFontSize = typeConfig?.MakeCritsBigger == true && entry.IsCrit

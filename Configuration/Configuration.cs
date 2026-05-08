@@ -1,4 +1,5 @@
 using Dalamud.Configuration;
+using Dalamud.Interface.FontIdentifier;
 using Dalamud.Plugin;
 
 namespace PrettyFly.Configuration;
@@ -28,6 +29,7 @@ public class FlyTextTypeConfig
     public bool MakeCritsBigger { get; set; }
     public float CritScale { get; set; } = 1.4f;
     public bool ShowIcon { get; set; }
+    public SingleFontSpec? CustomFont { get; set; }
     public AnimationType AnimationType { get; set; } = AnimationType.Vertical;
     public float FountainSpread { get; set; } = 80f;
 }

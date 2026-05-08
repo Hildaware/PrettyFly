@@ -1,4 +1,7 @@
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.FontIdentifier;
+using Dalamud.Interface.ImGuiFontChooserDialog;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using PrettyFly.Configuration;
@@ -11,6 +14,9 @@ public class ConfigWindow : Window
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly ZoneOverlay _zoneOverlay;
     private readonly FontManager _fontManager;
+    private readonly UiBuilder _uiBuilder;
+    private SingleFontChooserDialog? _fontChooser;
+    private FlyTextTypeConfig? _chooserTarget;
 
     public ConfigWindow(Configuration.Configuration config, IDalamudPluginInterface pluginInterface, ZoneOverlay zoneOverlay, FontManager fontManager)
         : base("PrettyFly Config")
@@ -19,6 +25,7 @@ public class ConfigWindow : Window
         _pluginInterface = pluginInterface;
         _zoneOverlay = zoneOverlay;
         _fontManager = fontManager;
+        _uiBuilder = (UiBuilder)pluginInterface.UiBuilder;
         SizeConstraints = new WindowSizeConstraints
         {
             MinimumSize = new Vector2(360, 300),
@@ -29,6 +36,21 @@ public class ConfigWindow : Window
     public override void Draw()
     {
         var changed = false;
+
+        // Resolve pending font chooser result
+        if (_fontChooser != null && _fontChooser.ResultTask.IsCompleted)
+        {
+            if (!_fontChooser.ResultTask.IsCanceled)
+            {
+                var spec = _fontChooser.ResultTask.Result;
+                _fontManager.ReleaseHandle(_chooserTarget!.CustomFont);
+                _chooserTarget.CustomFont = spec with { SizePx = FontManager.AtlasBakedSize };
+                _chooserTarget.FontSize = Math.Clamp(spec.SizePx, 8f, 72f);
+                changed = true;
+            }
+            _fontChooser = null;
+            _chooserTarget = null;
+        }
 
         if (!ImGui.BeginTabBar("PrettyFlyTabs")) return;
 
@@ -209,7 +231,7 @@ public class ConfigWindow : Window
             _config.Save(_pluginInterface);
     }
 
-    private static bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true)
+    private bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true)
     {
         var changed = false;
 
@@ -220,15 +242,35 @@ public class ConfigWindow : Window
 
         ImGui.BeginDisabled(cfg.Hidden);
 
+        ImGui.Separator();
+        ImGui.TextDisabled("Display");
+        ImGui.Spacing();
+
+        ImGui.TextUnformatted("Font:");
+        ImGui.SameLine();
+        ImGui.TextDisabled(cfg.CustomFont != null ? FontFamilyName(cfg.CustomFont) : "Miedinger (Default)");
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Choose..."))
+        {
+            _fontChooser = SingleFontChooserDialog.CreateAuto(_uiBuilder);
+            if (cfg.CustomFont != null)
+                _fontChooser.SelectedFont = cfg.CustomFont with { SizePx = cfg.FontSize };
+            _chooserTarget = cfg;
+        }
+        if (cfg.CustomFont != null)
+        {
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Reset"))
+            {
+                _fontManager.ReleaseHandle(cfg.CustomFont);
+                cfg.CustomFont = null;
+                changed = true;
+            }
+        }
+
         var fontSize = cfg.FontSize;
         ImGui.SetNextItemWidth(150);
         if (ImGui.DragFloat("Font Size", ref fontSize, 0.5f, 8f, 72f, "%.0f px")) { cfg.FontSize = fontSize; changed = true; }
-
-        if (showIcon)
-        {
-            var icon = cfg.ShowIcon;
-            if (ImGui.Checkbox("Show Icon", ref icon)) { cfg.ShowIcon = icon; changed = true; }
-        }
 
         var colorMode = (int)cfg.ColorMode;
         ImGui.SetNextItemWidth(150);
@@ -241,33 +283,8 @@ public class ConfigWindow : Window
         }
 
         ImGui.Spacing();
-
-        var overrideSpeed = cfg.OverrideFloatSpeed;
-        if (ImGui.Checkbox("Override Float Speed", ref overrideSpeed)) { cfg.OverrideFloatSpeed = overrideSpeed; changed = true; }
-        if (cfg.OverrideFloatSpeed)
-        {
-            ImGui.Indent();
-            var speed = cfg.FloatSpeed;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Float Speed", ref speed, 1f, 0f, 500f, "%.0f px/s")) { cfg.FloatSpeed = speed; changed = true; }
-            ImGui.Unindent();
-        }
-
-        ImGui.Spacing();
-
-        var crits = cfg.MakeCritsBigger;
-        if (ImGui.Checkbox("Make Crits Bigger", ref crits)) { cfg.MakeCritsBigger = crits; changed = true; }
-        if (cfg.MakeCritsBigger)
-        {
-            ImGui.Indent();
-            var scale = cfg.CritScale;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
-            ImGui.Unindent();
-        }
-
-        ImGui.Spacing();
         ImGui.Separator();
+        ImGui.TextDisabled("Customization");
         ImGui.Spacing();
 
         var animType = (int)cfg.AnimationType;
@@ -287,9 +304,46 @@ public class ConfigWindow : Window
             ImGui.Unindent();
         }
 
+        ImGui.Spacing();
+
+        if (showIcon)
+        {
+            var icon = cfg.ShowIcon;
+            if (ImGui.Checkbox("Show Icon", ref icon)) { cfg.ShowIcon = icon; changed = true; }
+        }
+
+        var crits = cfg.MakeCritsBigger;
+        if (ImGui.Checkbox("Emphasize Crits", ref crits)) { cfg.MakeCritsBigger = crits; changed = true; }
+        if (cfg.MakeCritsBigger)
+        {
+            ImGui.Indent();
+            var scale = cfg.CritScale;
+            ImGui.SetNextItemWidth(150);
+            if (ImGui.DragFloat("Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
+            ImGui.Unindent();
+        }
+
+        var overrideSpeed = cfg.OverrideFloatSpeed;
+        if (ImGui.Checkbox("Speed Override", ref overrideSpeed)) { cfg.OverrideFloatSpeed = overrideSpeed; changed = true; }
+        if (cfg.OverrideFloatSpeed)
+        {
+            ImGui.Indent();
+            var speed = cfg.FloatSpeed;
+            ImGui.SetNextItemWidth(150);
+            if (ImGui.DragFloat("Float Speed", ref speed, 1f, 0f, 500f, "%.0f px/s")) { cfg.FloatSpeed = speed; changed = true; }
+            ImGui.Unindent();
+        }
+
         ImGui.EndDisabled();
 
         return changed;
+    }
+
+    private static string FontFamilyName(SingleFontSpec spec)
+    {
+        var s = spec.FontId.ToString() ?? string.Empty;
+        var i = s.LastIndexOf(':');
+        return i >= 0 ? s[(i + 1)..] : s;
     }
 
     private static Vector4 UintToVec4(uint c) => new(
