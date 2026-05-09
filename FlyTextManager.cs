@@ -10,33 +10,24 @@ namespace PrettyFly;
 
 public class FlyTextManager : IDisposable
 {
-    private readonly List<FlyTextEntry> _entries = [];
-    private readonly Configuration.Configuration _config;
-    private static readonly Random Rng = new();
-    private readonly IFlyTextGui _flyTextGui;
-    private readonly IObjectTable _objectTable;
-    private readonly IFramework _framework;
-    private readonly CombatEventListener _combatListener;
-    private readonly ExcelSheet<LuminaAction>? _actionSheet;
-    private readonly Dictionary<nint, int> _lastAbilityByTarget = new();
-    private readonly Queue<nint> _abilityTargetOrder = new();
     private const int AbilityTargetCacheCapacity = 128;
+    private static readonly Random Rng = new();
+    private readonly Queue<nint> _abilityTargetOrder = new();
+    private readonly ExcelSheet<LuminaAction>? _actionSheet;
+    private readonly CombatEventListener _combatListener;
+    private readonly Configuration.Configuration _config;
+    private readonly List<FlyTextEntry> _entries = [];
+    private readonly IFlyTextGui _flyTextGui;
+    private readonly IFramework _framework;
+    private readonly Dictionary<nint, int> _lastAbilityByTarget = new();
     private readonly Queue<(FlyTextEntry Entry, float SpawnAt)> _pendingTest = new();
     private float _testElapsed;
 
-    public IReadOnlyList<FlyTextEntry> Entries => _entries;
-
-    public FlyTextManager(
-        Configuration.Configuration config,
-        IFlyTextGui flyTextGui,
-        IObjectTable objectTable,
-        IFramework framework,
-        CombatEventListener combatListener,
-        IDataManager dataManager)
+    public FlyTextManager(Configuration.Configuration config, IFlyTextGui flyTextGui,
+        IFramework framework, CombatEventListener combatListener, IDataManager dataManager)
     {
         _config = config;
         _flyTextGui = flyTextGui;
-        _objectTable = objectTable;
         _framework = framework;
         _combatListener = combatListener;
         _actionSheet = dataManager.GetExcelSheet<LuminaAction>();
@@ -46,31 +37,30 @@ public class FlyTextManager : IDisposable
         _framework.Update += OnFrameworkUpdate;
     }
 
+    public IReadOnlyList<FlyTextEntry> Entries => _entries;
+
+    public void Dispose()
+    {
+        _flyTextGui.FlyTextCreated -= OnFlyTextCreated;
+        _combatListener.OnFlyText -= OnFlyText;
+        _framework.Update -= OnFrameworkUpdate;
+        GC.SuppressFinalize(this);
+    }
+
     private void OnFlyText(CombatEventListener.FlyTextEvent e)
     {
         if (!_config.Enabled) return;
+        if (_config.QuietMode && e.Val1 != 0) return;
 
-        var localAddress = _objectTable.LocalPlayer?.Address ?? nint.Zero;
-        if (localAddress == nint.Zero) return;
-
+        var localAddress = e.LocalAddress;
         var isOutgoing = e.SourceAddress == localAddress && e.TargetAddress != localAddress;
         var isIncoming = e.TargetAddress == localAddress;
-
         if (!isOutgoing && !isIncoming) return;
-
-        if (_config.QuietMode && e.Val1 != 0) return;
 
         var category = Categorize(e.Kind, isOutgoing);
         if (category is null) return;
 
-        var objectAddress = category.Value switch
-        {
-            FlyTextCategory.OutgoingDamage or FlyTextCategory.OutgoingHeal => e.TargetAddress,
-            FlyTextCategory.IncomingHeal => localAddress,
-            _ => nint.Zero
-        };
-
-        var isHot = e.Kind is FlyTextKind.Healing or FlyTextKind.HealingCrit && e.ActionKind == 0;
+        var isHot = e.ActionKind == 0 && e.Kind is FlyTextKind.Healing or FlyTextKind.HealingCrit;
         var flyTextType = category.Value == FlyTextCategory.IncomingHeal && !isHot
             ? FlyTextType.IncomingHeal
             : DeriveType(e.Kind, isOutgoing, e.IsDoT, isHot);
@@ -79,48 +69,50 @@ public class FlyTextManager : IDisposable
 
         // Cache outgoing ability action IDs per target so DoT ticks can look them up.
         if (isOutgoing && e.ActionId != 0 && flyTextType == FlyTextType.Ability)
-        {
-            if (!_lastAbilityByTarget.ContainsKey(e.TargetAddress))
-                _abilityTargetOrder.Enqueue(e.TargetAddress);
-            _lastAbilityByTarget[e.TargetAddress] = e.ActionId;
-            if (_lastAbilityByTarget.Count > AbilityTargetCacheCapacity)
-                _lastAbilityByTarget.Remove(_abilityTargetOrder.Dequeue());
-        }
+            CacheOutgoingAbility(e.TargetAddress, e.ActionId);
 
         var effectiveActionId = e.ActionId != 0 ? e.ActionId
             : e.IsDoT && _lastAbilityByTarget.TryGetValue(e.TargetAddress, out var cached) ? cached : 0;
 
         var isCrit = IsCritKind(e.Kind);
-        var isDh   = IsDirectHitKind(e.Kind);
+        var isDh = IsDirectHitKind(e.Kind);
+        var animType = ResolveAnimationType(typeConfig, isCrit, isDh);
+        var (spawnOffsetX, velocityX) = ComputeSpawnOffsets(animType, typeConfig?.FountainSpread ?? 80f);
 
-        var fountainSpread = typeConfig?.FountainSpread ?? 80f;
-        var animType = typeConfig?.AnimationType ?? AnimationType.Vertical;
-        if (typeConfig?.MakeCritsBigger == true && (isCrit || isDh))
-            animType = AnimationType.Float;
-
-        var spawnOffsetX = (float)(Rng.NextDouble() * 2.0 - 1.0) * 20f;
-        var velocityX = animType switch
+        var objectAddress = category.Value switch
         {
-            AnimationType.Fountain => (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread,
-            AnimationType.Float   => (float)(Rng.NextDouble() * 2.0 - 1.0) * 60f,
-            _                      => 0f
+            FlyTextCategory.OutgoingDamage or FlyTextCategory.OutgoingHeal => e.TargetAddress,
+            FlyTextCategory.IncomingHeal => localAddress,
+            _ => nint.Zero
         };
 
         _entries.Add(new FlyTextEntry
         {
-            Text          = FormatValue(e.Val1, _config.TruncateLargeNumbers),
-            Category      = category.Value,
-            FlyTextType   = flyTextType,
-            IsCrit        = isCrit,
-            IsDirectHit   = isDh,
+            Text = FormatValue(e.Val1, _config.TruncateLargeNumbers),
+            Category = category.Value,
+            FlyTextType = flyTextType,
+            IsCrit = isCrit,
+            IsDirectHit = isDh,
             ObjectAddress = objectAddress,
-            IconId        = ResolveIconId(effectiveActionId),
-            Color         = ResolveEntryColor(typeConfig, effectiveActionId, e.Kind),
-            MaxLifetime   = _config.EntryLifetime,
+            IconId = ResolveIconId(effectiveActionId),
+            Color = ResolveEntryColor(typeConfig, effectiveActionId, e.Kind),
+            MaxLifetime = _config.EntryLifetime,
             AnimationType = animType,
-            SpawnOffsetX  = spawnOffsetX,
-            VelocityX     = velocityX
+            SpawnOffsetX = spawnOffsetX,
+            VelocityX = velocityX
         });
+    }
+
+    private void CacheOutgoingAbility(nint targetAddress, int actionId)
+    {
+        if (_lastAbilityByTarget.TryAdd(targetAddress, actionId))
+        {
+            _abilityTargetOrder.Enqueue(targetAddress);
+            if (_lastAbilityByTarget.Count > AbilityTargetCacheCapacity)
+                _lastAbilityByTarget.Remove(_abilityTargetOrder.Dequeue());
+            return;
+        }
+        _lastAbilityByTarget[targetAddress] = actionId;
     }
 
     private void OnFlyTextCreated(
@@ -148,44 +140,37 @@ public class FlyTextManager : IDisposable
         if (category is null) return;
 
         var flyTextType = kind is FlyTextKind.Buff or FlyTextKind.BuffFading ? FlyTextType.Buff
-            : category == FlyTextCategory.IncomingBuffDebuff                 ? FlyTextType.Debuff
-            : category == FlyTextCategory.IncomingDamage                     ? FlyTextType.IncomingDamage
-            : (FlyTextType?)null;
+            : category == FlyTextCategory.IncomingBuffDebuff ? FlyTextType.Debuff
+            : category == FlyTextCategory.IncomingDamage ? FlyTextType.IncomingDamage
+            : (FlyTextType?) null;
 
         var typeConfig = flyTextType.HasValue ? ResolveTypeConfig(flyTextType) : null;
         if (typeConfig?.Hidden == true) return;
         if (typeConfig?.HideFading == true && kind is FlyTextKind.BuffFading or FlyTextKind.DebuffFading) return;
 
-        var animType = typeConfig?.AnimationType ?? AnimationType.Vertical;
-        var fountainSpread = typeConfig?.FountainSpread ?? 80f;
-        var spawnOffsetX = (float)(Rng.NextDouble() * 2.0 - 1.0) * 20f;
-        var velocityX = animType switch
-        {
-            AnimationType.Fountain => (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread,
-            AnimationType.Float    => (float)(Rng.NextDouble() * 2.0 - 1.0) * 60f,
-            _                       => 0f
-        };
+        var animType = ResolveAnimationType(typeConfig, false, false);
+        var (spawnOffsetX, velocityX) = ComputeSpawnOffsets(animType, typeConfig?.FountainSpread ?? 80f);
 
         _entries.Add(new FlyTextEntry
         {
-            Text          = BuildText(kind, val1, text1),
-            Category      = category.Value,
-            FlyTextType   = flyTextType,
-            IsCrit        = false,
-            IsDirectHit   = false,
+            Text = BuildText(kind, val1, text1),
+            Category = category.Value,
+            FlyTextType = flyTextType,
+            IsCrit = false,
+            IsDirectHit = false,
             ObjectAddress = nint.Zero,
-            IconId        = icon,
-            Color         = ResolveEntryColor(typeConfig, 0, kind),
-            MaxLifetime   = _config.EntryLifetime,
+            IconId = icon,
+            Color = ResolveEntryColor(typeConfig, 0, kind),
+            MaxLifetime = _config.EntryLifetime,
             AnimationType = animType,
-            SpawnOffsetX  = spawnOffsetX,
-            VelocityX     = velocityX
+            SpawnOffsetX = spawnOffsetX,
+            VelocityX = velocityX
         });
     }
 
     private void OnFrameworkUpdate(IFramework framework)
     {
-        var delta = (float)framework.UpdateDelta.TotalSeconds;
+        var delta = (float) framework.UpdateDelta.TotalSeconds;
 
         if (_pendingTest.Count > 0)
         {
@@ -199,8 +184,9 @@ public class FlyTextManager : IDisposable
 
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
-            _entries[i].Age += delta;
-            if (_entries[i].IsExpired)
+            var entry = _entries[i];
+            entry.Age += delta;
+            if (entry.IsExpired)
                 _entries.RemoveAt(i);
         }
     }
@@ -210,17 +196,18 @@ public class FlyTextManager : IDisposable
         _pendingTest.Clear();
         _testElapsed = 0f;
 
-        FlyTextEntry[] entries = [
+        FlyTextEntry[] entries =
+        [
             MakeTestEntry(FlyTextType.IncomingDamage, "1,234"),
-            MakeTestEntry(FlyTextType.IncomingDamage, "5,678", isCrit: true),
+            MakeTestEntry(FlyTextType.IncomingDamage, "5,678", true),
             MakeTestEntry(FlyTextType.IncomingDamage, "892"),
-            MakeTestEntry(FlyTextType.Buff,           "Protect"),
-            MakeTestEntry(FlyTextType.Buff,           "Rampart"),
-            MakeTestEntry(FlyTextType.Debuff,         "Poison"),
-            MakeTestEntry(FlyTextType.Debuff,         "Slow"),
-            MakeTestEntry(FlyTextType.IncomingHeal,   "3,456"),
-            MakeTestEntry(FlyTextType.IncomingHeal,   "1,234", isCrit: true),
-            MakeTestEntry(FlyTextType.IncomingHeal,   "879")
+            MakeTestEntry(FlyTextType.Buff, "Protect"),
+            MakeTestEntry(FlyTextType.Buff, "Rampart"),
+            MakeTestEntry(FlyTextType.Debuff, "Poison"),
+            MakeTestEntry(FlyTextType.Debuff, "Slow"),
+            MakeTestEntry(FlyTextType.IncomingHeal, "3,456"),
+            MakeTestEntry(FlyTextType.IncomingHeal, "1,234", true),
+            MakeTestEntry(FlyTextType.IncomingHeal, "879")
         ];
 
         const float interval = 0.15f;
@@ -231,34 +218,27 @@ public class FlyTextManager : IDisposable
     private FlyTextEntry MakeTestEntry(FlyTextType type, string text, bool isCrit = false)
     {
         var typeConfig = ResolveTypeConfig(type);
-        var animType = typeConfig?.AnimationType ?? AnimationType.Vertical;
-        var fountainSpread = typeConfig?.FountainSpread ?? 80f;
-        var spawnOffsetX = (float)(Rng.NextDouble() * 2.0 - 1.0) * 20f;
-        var velocityX = animType switch
-        {
-            AnimationType.Fountain => (float)(Rng.NextDouble() * 2.0 - 1.0) * fountainSpread,
-            AnimationType.Float    => (float)(Rng.NextDouble() * 2.0 - 1.0) * 60f,
-            _                       => 0f
-        };
+        var animType = ResolveAnimationType(typeConfig, false, false);
+        var (spawnOffsetX, velocityX) = ComputeSpawnOffsets(animType, typeConfig?.FountainSpread ?? 80f);
         var category = type switch
         {
-            FlyTextType.Buff or FlyTextType.Debuff         => FlyTextCategory.IncomingBuffDebuff,
-            FlyTextType.IncomingHeal or FlyTextType.HoT    => FlyTextCategory.IncomingHeal,
-            _                                               => FlyTextCategory.IncomingDamage
+            FlyTextType.Buff or FlyTextType.Debuff => FlyTextCategory.IncomingBuffDebuff,
+            FlyTextType.IncomingHeal or FlyTextType.HoT => FlyTextCategory.IncomingHeal,
+            _ => FlyTextCategory.IncomingDamage
         };
         return new FlyTextEntry
         {
-            Text          = text,
-            Category      = category,
-            FlyTextType   = type,
-            IsCrit        = isCrit,
-            IsDirectHit   = false,
+            Text = text,
+            Category = category,
+            FlyTextType = type,
+            IsCrit = isCrit,
+            IsDirectHit = false,
             ObjectAddress = nint.Zero,
-            Color         = typeConfig?.Color ?? _config.ColorNormal,
-            MaxLifetime   = _config.EntryLifetime,
+            Color = typeConfig?.Color ?? _config.ColorNormal,
+            MaxLifetime = _config.EntryLifetime,
             AnimationType = animType,
-            SpawnOffsetX  = spawnOffsetX,
-            VelocityX     = velocityX
+            SpawnOffsetX = spawnOffsetX,
+            VelocityX = velocityX
         };
     }
 
@@ -270,23 +250,23 @@ public class FlyTextManager : IDisposable
             var attackColor = ResolveAttackTypeColor(actionId);
             if (attackColor.HasValue) return attackColor.Value;
         }
+
         return typeConfig.Color;
     }
 
     private uint ResolveIconId(int actionId)
     {
         if (actionId <= 0 || _actionSheet == null) return 0;
-        return _actionSheet.GetRow((uint)actionId).Icon;
+        return _actionSheet.GetRow((uint) actionId).Icon;
     }
 
     private uint? ResolveAttackTypeColor(int actionId)
     {
         if (actionId <= 0 || _actionSheet == null) return null;
-        var row = _actionSheet.GetRow((uint)actionId);
+        var row = _actionSheet.GetRow((uint) actionId);
 
         // Element/aspect takes priority over attack type
         if (row.Aspect != 0)
-        {
             return row.Aspect switch
             {
                 1 => _config.ElementColorFire,
@@ -298,7 +278,6 @@ public class FlyTextManager : IDisposable
                 7 => _config.ElementColorHoly,
                 _ => _config.AttackTypeColorMagic
             };
-        }
 
         return row.AttackType.RowId switch
         {
@@ -309,20 +288,23 @@ public class FlyTextManager : IDisposable
         };
     }
 
-    private FlyTextTypeConfig? ResolveTypeConfig(FlyTextType? type) => type switch
+    private FlyTextTypeConfig? ResolveTypeConfig(FlyTextType? type)
     {
-        FlyTextType.DoT          => _config.DoTConfig,
-        FlyTextType.AutoAttack   => _config.AutoAttackConfig,
-        FlyTextType.Ability      => _config.AbilityConfig,
-        FlyTextType.HoT           => _config.HoTConfig,
-        FlyTextType.IncomingHeal  => _config.IncomingHealConfig,
-        FlyTextType.IncomingDamage => _config.IncomingDamageConfig,
-        FlyTextType.Buff          => _config.BuffConfig,
-        FlyTextType.Debuff       => _config.DebuffConfig,
-        _                        => null
-    };
+        return type switch
+        {
+            FlyTextType.DoT => _config.DoTConfig,
+            FlyTextType.AutoAttack => _config.AutoAttackConfig,
+            FlyTextType.Ability => _config.AbilityConfig,
+            FlyTextType.HoT => _config.HoTConfig,
+            FlyTextType.IncomingHeal => _config.IncomingHealConfig,
+            FlyTextType.IncomingDamage => _config.IncomingDamageConfig,
+            FlyTextType.Buff => _config.BuffConfig,
+            FlyTextType.Debuff => _config.DebuffConfig,
+            _ => null
+        };
+    }
 
-    private static FlyTextType? DeriveType(FlyTextKind kind, bool isOutgoing, bool isDot, bool isHot)
+    private static FlyTextType DeriveType(FlyTextKind kind, bool isOutgoing, bool isDot, bool isHot)
     {
         if (isHot) return FlyTextType.HoT;
         if (!isOutgoing) return FlyTextType.IncomingDamage;
@@ -330,52 +312,85 @@ public class FlyTextManager : IDisposable
         return kind switch
         {
             FlyTextKind.AutoAttackOrDot or FlyTextKind.AutoAttackOrDotCrit or
-            FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh
+                FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh
                 => FlyTextType.AutoAttack,
             _ => FlyTextType.Ability
         };
     }
 
-    private static bool IsCritKind(FlyTextKind kind) => kind is
-        FlyTextKind.DamageCrit or FlyTextKind.DamageCritDh or
-        FlyTextKind.AutoAttackOrDotCrit or FlyTextKind.AutoAttackOrDotCritDh or
-        FlyTextKind.CriticalHit4 or FlyTextKind.HealingCrit;
-
-    private static bool IsDirectHitKind(FlyTextKind kind) => kind is
-        FlyTextKind.DamageDh or FlyTextKind.DamageCritDh or
-        FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh;
-
-    private static FlyTextCategory? Categorize(FlyTextKind kind, bool isOutgoing) => kind switch
+    private static AnimationType ResolveAnimationType(FlyTextTypeConfig? typeConfig, bool isCrit, bool isDh)
     {
-        FlyTextKind.Healing or FlyTextKind.HealingCrit
-            => isOutgoing ? FlyTextCategory.OutgoingHeal : FlyTextCategory.IncomingHeal,
+        if (typeConfig?.MakeCritsBigger == true && (isCrit || isDh))
+            return AnimationType.Float;
+        return typeConfig?.AnimationType ?? AnimationType.Vertical;
+    }
 
-        FlyTextKind.Damage or FlyTextKind.DamageCrit or
-        FlyTextKind.DamageDh or FlyTextKind.DamageCritDh or
-        FlyTextKind.AutoAttackOrDot or FlyTextKind.AutoAttackOrDotCrit or
-        FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh or
-        FlyTextKind.CriticalHit4 or FlyTextKind.HpDrain
-            => isOutgoing ? FlyTextCategory.OutgoingDamage : FlyTextCategory.IncomingDamage,
-
-        _ => null
-    };
-
-    private static FlyTextCategory? CategorizeNonCombat(FlyTextKind kind) => kind switch
+    private static (float OffsetX, float VelocityX) ComputeSpawnOffsets(AnimationType animType, float fountainSpread)
     {
-        FlyTextKind.Buff or FlyTextKind.BuffFading or
-        FlyTextKind.Debuff or FlyTextKind.DebuffFading or
-        FlyTextKind.DebuffInvulnerable or FlyTextKind.DebuffResisted or
-        FlyTextKind.DebuffNoEffect or FlyTextKind.Invulnerable or
-        FlyTextKind.FullyResisted or FlyTextKind.Reflect or
-        FlyTextKind.Reflected or FlyTextKind.Resist
-            => FlyTextCategory.IncomingBuffDebuff,
+        var offsetX = RandomSigned() * 20f;
+        var velocityX = animType switch
+        {
+            AnimationType.Fountain => RandomSigned() * fountainSpread,
+            AnimationType.Float => RandomSigned() * 60f,
+            _ => 0f
+        };
+        return (offsetX, velocityX);
+    }
 
-        FlyTextKind.Miss or FlyTextKind.NamedMiss or
-        FlyTextKind.Dodge or FlyTextKind.NamedDodge
-            => FlyTextCategory.IncomingDamage,
+    private static float RandomSigned() => (float) (Rng.NextDouble() * 2.0 - 1.0);
 
-        _ => null
-    };
+    private static bool IsCritKind(FlyTextKind kind)
+    {
+        return kind is
+            FlyTextKind.DamageCrit or FlyTextKind.DamageCritDh or
+            FlyTextKind.AutoAttackOrDotCrit or FlyTextKind.AutoAttackOrDotCritDh or
+            FlyTextKind.CriticalHit4 or FlyTextKind.HealingCrit;
+    }
+
+    private static bool IsDirectHitKind(FlyTextKind kind)
+    {
+        return kind is
+            FlyTextKind.DamageDh or FlyTextKind.DamageCritDh or
+            FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh;
+    }
+
+    private static FlyTextCategory? Categorize(FlyTextKind kind, bool isOutgoing)
+    {
+        return kind switch
+        {
+            FlyTextKind.Healing or FlyTextKind.HealingCrit
+                => isOutgoing ? FlyTextCategory.OutgoingHeal : FlyTextCategory.IncomingHeal,
+
+            FlyTextKind.Damage or FlyTextKind.DamageCrit or
+                FlyTextKind.DamageDh or FlyTextKind.DamageCritDh or
+                FlyTextKind.AutoAttackOrDot or FlyTextKind.AutoAttackOrDotCrit or
+                FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh or
+                FlyTextKind.CriticalHit4 or FlyTextKind.HpDrain
+                => isOutgoing ? FlyTextCategory.OutgoingDamage : FlyTextCategory.IncomingDamage,
+
+            _ => null
+        };
+    }
+
+    private static FlyTextCategory? CategorizeNonCombat(FlyTextKind kind)
+    {
+        return kind switch
+        {
+            FlyTextKind.Buff or FlyTextKind.BuffFading or
+                FlyTextKind.Debuff or FlyTextKind.DebuffFading or
+                FlyTextKind.DebuffInvulnerable or FlyTextKind.DebuffResisted or
+                FlyTextKind.DebuffNoEffect or FlyTextKind.Invulnerable or
+                FlyTextKind.FullyResisted or FlyTextKind.Reflect or
+                FlyTextKind.Reflected or FlyTextKind.Resist
+                => FlyTextCategory.IncomingBuffDebuff,
+
+            FlyTextKind.Miss or FlyTextKind.NamedMiss or
+                FlyTextKind.Dodge or FlyTextKind.NamedDodge
+                => FlyTextCategory.IncomingDamage,
+
+            _ => null
+        };
+    }
 
     private static string FormatValue(int val, bool truncate)
     {
@@ -396,37 +411,35 @@ public class FlyTextManager : IDisposable
         }
     }
 
-    private static string BuildText(FlyTextKind kind, int val1, SeString text1) => kind switch
+    private static string BuildText(FlyTextKind kind, int val1, SeString text1)
     {
-        FlyTextKind.Miss or FlyTextKind.NamedMiss => "MISS",
-        FlyTextKind.Dodge or FlyTextKind.NamedDodge => "DODGE",
-        _ when val1 > 0 => val1.ToString("N0"),
-        _ => text1.TextValue
-    };
+        return kind switch
+        {
+            FlyTextKind.Miss or FlyTextKind.NamedMiss => "MISS",
+            FlyTextKind.Dodge or FlyTextKind.NamedDodge => "DODGE",
+            _ when val1 > 0 => val1.ToString("N0"),
+            _ => text1.TextValue
+        };
+    }
 
-    private uint ResolveColor(FlyTextKind kind) => kind switch
+    private uint ResolveColor(FlyTextKind kind)
     {
-        FlyTextKind.DamageCrit or FlyTextKind.DamageCritDh or
-        FlyTextKind.AutoAttackOrDotCrit or FlyTextKind.AutoAttackOrDotCritDh or
-        FlyTextKind.CriticalHit4 or FlyTextKind.HealingCrit
-            => _config.ColorCrit,
+        return kind switch
+        {
+            FlyTextKind.DamageCrit or FlyTextKind.DamageCritDh or
+                FlyTextKind.AutoAttackOrDotCrit or FlyTextKind.AutoAttackOrDotCritDh or
+                FlyTextKind.CriticalHit4 or FlyTextKind.HealingCrit
+                => _config.ColorCrit,
 
-        FlyTextKind.Healing => _config.ColorHeal,
+            FlyTextKind.Healing => _config.ColorHeal,
 
-        FlyTextKind.Miss or FlyTextKind.NamedMiss or
-        FlyTextKind.Dodge or FlyTextKind.NamedDodge or
-        FlyTextKind.FullyResisted or FlyTextKind.Invulnerable or
-        FlyTextKind.DebuffInvulnerable
-            => _config.ColorMiss,
+            FlyTextKind.Miss or FlyTextKind.NamedMiss or
+                FlyTextKind.Dodge or FlyTextKind.NamedDodge or
+                FlyTextKind.FullyResisted or FlyTextKind.Invulnerable or
+                FlyTextKind.DebuffInvulnerable
+                => _config.ColorMiss,
 
-        _ => _config.ColorNormal
-    };
-
-    public void Dispose()
-    {
-        _flyTextGui.FlyTextCreated -= OnFlyTextCreated;
-        _combatListener.OnFlyText -= OnFlyText;
-        _framework.Update -= OnFrameworkUpdate;
-        GC.SuppressFinalize(this);
+            _ => _config.ColorNormal
+        };
     }
 }

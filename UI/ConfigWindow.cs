@@ -11,249 +11,45 @@ namespace PrettyFly;
 public class ConfigWindow : Window
 {
     private readonly Configuration.Configuration _config;
-    private readonly IDalamudPluginInterface _pluginInterface;
-    private readonly ZoneOverlay _zoneOverlay;
-    private readonly FontManager _fontManager;
-    private readonly UiBuilder _uiBuilder;
     private readonly FlyTextManager _flyTextManager;
-    private SingleFontChooserDialog? _fontChooser;
+    private readonly FontManager _fontManager;
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly UiBuilder _uiBuilder;
+    private readonly ZoneOverlay _zoneOverlay;
     private FlyTextTypeConfig? _chooserTarget;
+    private SingleFontChooserDialog? _fontChooser;
 
-    public ConfigWindow(Configuration.Configuration config, IDalamudPluginInterface pluginInterface, ZoneOverlay zoneOverlay, FontManager fontManager, FlyTextManager flyTextManager)
+    public ConfigWindow(Configuration.Configuration config, IDalamudPluginInterface pluginInterface,
+        ZoneOverlay zoneOverlay, FontManager fontManager, FlyTextManager flyTextManager)
         : base("PrettyFly Config")
     {
         _config = config;
         _pluginInterface = pluginInterface;
         _zoneOverlay = zoneOverlay;
         _fontManager = fontManager;
-        _uiBuilder = (UiBuilder)pluginInterface.UiBuilder;
+        _uiBuilder = (UiBuilder) pluginInterface.UiBuilder;
         _flyTextManager = flyTextManager;
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(360, 300),
-            MaximumSize = new Vector2(600, 800),
+            MinimumSize = new Vector2(400, 300),
+            MaximumSize = new Vector2(600, 800)
         };
     }
 
     public override void Draw()
     {
-        var changed = false;
-
-        // Resolve pending font chooser result
-        if (_fontChooser != null && _fontChooser.ResultTask.IsCompleted)
-        {
-            if (!_fontChooser.ResultTask.IsCanceled)
-            {
-                var spec = _fontChooser.ResultTask.Result;
-                _fontManager.ReleaseHandle(_chooserTarget!.CustomFont);
-                _chooserTarget.CustomFont = spec with { SizePx = FontManager.AtlasBakedSize };
-                _chooserTarget.FontSize = Math.Clamp(spec.SizePx, 8f, 72f);
-                changed = true;
-            }
-            _fontChooser = null;
-            _chooserTarget = null;
-        }
+        var changed = ResolvePendingFontChooser();
 
         if (!ImGui.BeginTabBar("PrettyFlyTabs")) return;
 
-        // ── General ──────────────────────────────────────────────────────────
-        if (ImGui.BeginTabItem("General"))
-        {
-            ImGui.Spacing();
-
-            var enabled = _config.Enabled;
-            if (ImGui.Checkbox("Enabled", ref enabled)) { _config.Enabled = enabled; changed = true; }
-
-            var suppress = _config.SuppressNative;
-            if (ImGui.Checkbox("Suppress Native FlyText", ref suppress)) { _config.SuppressNative = suppress; changed = true; }
-
-            var truncate = _config.TruncateLargeNumbers;
-            if (ImGui.Checkbox("Truncate Large Numbers (10k+)", ref truncate)) { _config.TruncateLargeNumbers = truncate; changed = true; }
-
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-
-            var quiet = _config.QuietMode;
-            if (ImGui.Checkbox("Quiet Mode (immune hits only)", ref quiet)) { _config.QuietMode = quiet; changed = true; }
-
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-
-            var yOffset = _config.NameplateYOffset;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("FlyText Y Offset", ref yOffset, 0.5f, -200f, 200f, "%.0f px"))
-            {
-                _config.NameplateYOffset = yOffset;
-                changed = true;
-            }
-
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-
-            var lifetime = _config.EntryLifetime;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("FlyText Lifespan", ref lifetime, 0.05f, 0.5f, 10f, "%.1f s"))
-            {
-                _config.EntryLifetime = lifetime;
-                changed = true;
-            }
-
-            var floatSpeed = _config.FloatSpeed;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Float Speed (default)", ref floatSpeed, 1f, 0f, 500f, "%.0f px/s"))
-            {
-                _config.FloatSpeed = floatSpeed;
-                changed = true;
-            }
-
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-
-            ImGui.TextDisabled("Zone Editor");
-            ImGui.SameLine();
-            var editing = _zoneOverlay.IsOpen;
-            if (editing) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.6f, 0.2f, 0.2f, 1f));
-            if (ImGui.SmallButton(editing ? "Stop Editing" : "Edit on Screen"))
-                _zoneOverlay.IsOpen = !_zoneOverlay.IsOpen;
-            if (editing) ImGui.PopStyleColor();
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Test")) _flyTextManager.SpawnTest();
-
-            ImGui.Spacing();
-            ImGui.Separator();
-            ImGui.Spacing();
-
-            if (ImGui.CollapsingHeader("Damage Colors"))
-            {
-                ImGui.Spacing();
-                ImGui.TextDisabled("Used when Color Mode is 'By Attack Type' on a type tab.");
-                ImGui.Spacing();
-
-                ImGui.TextUnformatted("Attack Type");
-                ImGui.Indent();
-                var cPhys = UintToVec4(_config.AttackTypeColorPhysical);
-                if (ImGui.ColorEdit4("Physical",          ref cPhys))  { _config.AttackTypeColorPhysical = Vec4ToUint(cPhys);  changed = true; }
-                var cMagic = UintToVec4(_config.AttackTypeColorMagic);
-                if (ImGui.ColorEdit4("Magic (unaspected)", ref cMagic)) { _config.AttackTypeColorMagic    = Vec4ToUint(cMagic); changed = true; }
-                var cDark = UintToVec4(_config.AttackTypeColorDarkness);
-                if (ImGui.ColorEdit4("Darkness",           ref cDark))  { _config.AttackTypeColorDarkness = Vec4ToUint(cDark);  changed = true; }
-                ImGui.Unindent();
-
-                ImGui.Spacing();
-                ImGui.TextUnformatted("Element (overrides Attack Type)");
-                ImGui.Indent();
-                var cFire  = UintToVec4(_config.ElementColorFire);
-                if (ImGui.ColorEdit4("Fire",    ref cFire))    { _config.ElementColorFire    = Vec4ToUint(cFire);    changed = true; }
-                var cIce   = UintToVec4(_config.ElementColorIce);
-                if (ImGui.ColorEdit4("Ice",     ref cIce))     { _config.ElementColorIce     = Vec4ToUint(cIce);     changed = true; }
-                var cWind  = UintToVec4(_config.ElementColorWind);
-                if (ImGui.ColorEdit4("Wind",    ref cWind))    { _config.ElementColorWind    = Vec4ToUint(cWind);    changed = true; }
-                var cEarth = UintToVec4(_config.ElementColorEarth);
-                if (ImGui.ColorEdit4("Earth",   ref cEarth))   { _config.ElementColorEarth   = Vec4ToUint(cEarth);   changed = true; }
-                var cThund = UintToVec4(_config.ElementColorThunder);
-                if (ImGui.ColorEdit4("Thunder", ref cThund))   { _config.ElementColorThunder = Vec4ToUint(cThund);   changed = true; }
-                var cWater = UintToVec4(_config.ElementColorWater);
-                if (ImGui.ColorEdit4("Water",   ref cWater))   { _config.ElementColorWater   = Vec4ToUint(cWater);   changed = true; }
-                var cHoly  = UintToVec4(_config.ElementColorHoly);
-                if (ImGui.ColorEdit4("Holy",    ref cHoly))    { _config.ElementColorHoly    = Vec4ToUint(cHoly);    changed = true; }
-                ImGui.Unindent();
-            }
-
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("Auto-Attacks"))
-        {
-            ImGui.Spacing();
-            changed |= DrawTypeConfig(_config.AutoAttackConfig, showIcon: false);
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("Abilities"))
-        {
-            ImGui.Spacing();
-            changed |= DrawTypeConfig(_config.AbilityConfig);
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("DoTs"))
-        {
-            ImGui.Spacing();
-            changed |= DrawTypeConfig(_config.DoTConfig);
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("Heals"))
-        {
-            ImGui.Spacing();
-            var attachHeal = _config.AttachIncomingHealToNameplate;
-            if (ImGui.Checkbox("Attach to Player Nameplate", ref attachHeal))
-            {
-                _config.AttachIncomingHealToNameplate = attachHeal;
-                changed = true;
-            }
-            if (!_config.AttachIncomingHealToNameplate)
-            {
-                ImGui.Spacing();
-                ImGui.TextDisabled("Heal Zone");
-                changed |= DrawZone(_config.IncomingHealZone);
-            }
-            if (_config.AttachIncomingHealToNameplate)
-            {
-                ImGui.Spacing();
-                ImGui.Separator();
-                ImGui.Spacing();
-                changed |= DrawTypeConfig(_config.IncomingHealConfig);
-            }
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("HoTs"))
-        {
-            ImGui.Spacing();
-            changed |= DrawTypeConfig(_config.HoTConfig);
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("Incoming Damage"))
-        {
-            ImGui.Spacing();
-            changed |= DrawTypeConfig(_config.IncomingDamageConfig);
-            ImGui.Spacing();
-            ImGui.TextDisabled("Zone");
-            changed |= DrawZone(_config.IncomingDamageZone);
-            ImGui.EndTabItem();
-        }
-
-        if (ImGui.BeginTabItem("Buffs / Debuffs"))
-        {
-            ImGui.Spacing();
-            if (ImGui.CollapsingHeader("Buffs"))
-            {
-                ImGui.Spacing();
-                ImGui.PushID("buff");
-                changed |= DrawTypeConfig(_config.BuffConfig, showColorMode: false, showCritOptions: false, showFadingOption: true);
-                ImGui.PopID();
-            }
-
-            ImGui.Spacing();
-            if (ImGui.CollapsingHeader("Debuffs"))
-            {
-                ImGui.Spacing();
-                ImGui.PushID("debuff");
-                changed |= DrawTypeConfig(_config.DebuffConfig, showColorMode: false, showCritOptions: false, showFadingOption: true);
-                ImGui.PopID();
-            }
-
-            ImGui.Spacing();
-            ImGui.TextDisabled("Zone");
-            changed |= DrawZone(_config.IncomingBuffDebuffZone);
-            ImGui.EndTabItem();
-        }
+        changed |= DrawGeneralTab();
+        changed |= TypeTab("Auto-Attacks", _config.AutoAttackConfig, false);
+        changed |= TypeTab("Abilities", _config.AbilityConfig);
+        changed |= TypeTab("DoTs", _config.DoTConfig);
+        changed |= DrawHealsTab();
+        changed |= TypeTab("HoTs", _config.HoTConfig);
+        changed |= DrawIncomingDamageTab();
+        changed |= DrawBuffsDebuffsTab();
 
         ImGui.EndTabBar();
 
@@ -261,27 +57,245 @@ public class ConfigWindow : Window
             _config.Save(_pluginInterface);
     }
 
-    private bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true, bool showColorMode = true, bool showCritOptions = true, bool showFadingOption = false)
+    private bool ResolvePendingFontChooser()
     {
+        if (_fontChooser is not {ResultTask.IsCompleted: true}) return false;
+
         var changed = false;
-
-        var hidden = cfg.Hidden;
-        if (ImGui.Checkbox("Hide", ref hidden)) { cfg.Hidden = hidden; changed = true; }
-
-        if (showFadingOption)
+        if (!_fontChooser.ResultTask.IsCanceled)
         {
-            var hideFading = cfg.HideFading;
-            if (ImGui.Checkbox("Hide Fading Message", ref hideFading)) { cfg.HideFading = hideFading; changed = true; }
+            var spec = _fontChooser.ResultTask.Result;
+            _fontManager.ReleaseHandle(_chooserTarget!.CustomFont);
+            _chooserTarget.CustomFont = spec with {SizePx = FontManager.AtlasBakedSize};
+            _chooserTarget.FontSize = Math.Clamp(spec.SizePx, 8f, 72f);
+            changed = true;
         }
 
+        _fontChooser = null;
+        _chooserTarget = null;
+        return changed;
+    }
+
+    private bool DrawGeneralTab()
+    {
+        if (!ImGui.BeginTabItem("General")) return false;
+
+        ImGui.Spacing();
+        var changed = false;
+        changed |= Check("Enabled", () => _config.Enabled, v => _config.Enabled = v);
+        changed |= Check("Suppress Native FlyText", () => _config.SuppressNative, v => _config.SuppressNative = v);
+        changed |= Check("Truncate Large Numbers (10k+)",
+            () => _config.TruncateLargeNumbers, v => _config.TruncateLargeNumbers = v);
+
+        Divider();
+        changed |= Check("Quiet Mode (immune hits only)", () => _config.QuietMode, v => _config.QuietMode = v);
+
+        Divider();
+        changed |= Drag("FlyText Y Offset", () => _config.NameplateYOffset, v => _config.NameplateYOffset = v,
+            0.5f, -200f, 200f, "%.0f px");
+
+        Divider();
+        changed |= Drag("FlyText Lifespan", () => _config.EntryLifetime, v => _config.EntryLifetime = v,
+            0.05f, 0.5f, 10f, "%.1f s");
+        changed |= Drag("Float Speed (default)", () => _config.FloatSpeed, v => _config.FloatSpeed = v,
+            1f, 0f, 500f, "%.0f px/s");
+
+        Divider();
+        DrawZoneEditorRow();
+
+        Divider();
+        if (ImGui.CollapsingHeader("Damage Colors"))
+            changed |= DrawDamageColors();
+
+        ImGui.EndTabItem();
+        return changed;
+    }
+
+    private void DrawZoneEditorRow()
+    {
+        ImGui.TextDisabled("Zone Editor");
+        ImGui.SameLine();
+        var editing = _zoneOverlay.IsOpen;
+        if (editing) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.6f, 0.2f, 0.2f, 1f));
+        if (ImGui.SmallButton(editing ? "Stop Editing" : "Edit on Screen"))
+            _zoneOverlay.IsOpen = !_zoneOverlay.IsOpen;
+        if (editing) ImGui.PopStyleColor();
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Test")) _flyTextManager.SpawnTest();
+    }
+
+    private bool DrawDamageColors()
+    {
+        var changed = false;
+        ImGui.Spacing();
+        ImGui.TextDisabled("Used when Color Mode is 'By Attack Type' on a type tab.");
         ImGui.Spacing();
 
+        ImGui.TextUnformatted("Attack Type");
+        ImGui.Indent();
+        changed |= ColorEdit("Physical", ref _config.AttackTypeColorPhysical);
+        changed |= ColorEdit("Magic (unaspected)", ref _config.AttackTypeColorMagic);
+        changed |= ColorEdit("Darkness", ref _config.AttackTypeColorDarkness);
+        ImGui.Unindent();
+
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Element (overrides Attack Type)");
+        ImGui.Indent();
+        changed |= ColorEdit("Fire", ref _config.ElementColorFire);
+        changed |= ColorEdit("Ice", ref _config.ElementColorIce);
+        changed |= ColorEdit("Wind", ref _config.ElementColorWind);
+        changed |= ColorEdit("Earth", ref _config.ElementColorEarth);
+        changed |= ColorEdit("Thunder", ref _config.ElementColorThunder);
+        changed |= ColorEdit("Water", ref _config.ElementColorWater);
+        changed |= ColorEdit("Holy", ref _config.ElementColorHoly);
+        ImGui.Unindent();
+        return changed;
+    }
+
+    private bool DrawHealsTab()
+    {
+        if (!ImGui.BeginTabItem("Heals")) return false;
+
+        ImGui.Spacing();
+        var changed = Check("Attach to Player Nameplate",
+            () => _config.AttachIncomingHealToNameplate, v => _config.AttachIncomingHealToNameplate = v);
+
+        if (!_config.AttachIncomingHealToNameplate)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled("Heal Zone");
+            changed |= DrawZone(_config.IncomingHealZone);
+        }
+        else
+        {
+            Divider();
+            changed |= DrawTypeConfig(_config.IncomingHealConfig);
+        }
+
+        ImGui.EndTabItem();
+        return changed;
+    }
+
+    private bool DrawIncomingDamageTab()
+    {
+        if (!ImGui.BeginTabItem("Incoming Damage")) return false;
+
+        ImGui.Spacing();
+        var changed = DrawTypeConfig(_config.IncomingDamageConfig);
+        ImGui.Spacing();
+        ImGui.TextDisabled("Zone");
+        changed |= DrawZone(_config.IncomingDamageZone);
+        ImGui.EndTabItem();
+        return changed;
+    }
+
+    private bool DrawBuffsDebuffsTab()
+    {
+        if (!ImGui.BeginTabItem("Buffs / Debuffs")) return false;
+
+        ImGui.Spacing();
+        var changed = DrawCollapsibleTypeConfig("Buffs", "buff", _config.BuffConfig);
+        ImGui.Spacing();
+        changed |= DrawCollapsibleTypeConfig("Debuffs", "debuff", _config.DebuffConfig);
+
+        ImGui.Spacing();
+        ImGui.TextDisabled("Zone");
+        changed |= DrawZone(_config.IncomingBuffDebuffZone);
+        ImGui.EndTabItem();
+        return changed;
+    }
+
+    private bool DrawCollapsibleTypeConfig(string header, string id, FlyTextTypeConfig cfg)
+    {
+        if (!ImGui.CollapsingHeader(header)) return false;
+        ImGui.Spacing();
+        ImGui.PushID(id);
+        var changed = DrawTypeConfig(cfg, showColorMode: false, showCritOptions: false, showFadingOption: true);
+        ImGui.PopID();
+        return changed;
+    }
+
+    private bool TypeTab(string name, FlyTextTypeConfig cfg, bool showIcon = true,
+        bool showColorMode = true, bool showCritOptions = true, bool showFadingOption = false)
+    {
+        if (!ImGui.BeginTabItem(name)) return false;
+        ImGui.Spacing();
+        var changed = DrawTypeConfig(cfg, showIcon, showColorMode, showCritOptions, showFadingOption);
+        ImGui.EndTabItem();
+        return changed;
+    }
+
+    private bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true, bool showColorMode = true,
+        bool showCritOptions = true, bool showFadingOption = false)
+    {
+        var changed = Check("Hide", () => cfg.Hidden, v => cfg.Hidden = v);
+
+        if (showFadingOption)
+            changed |= Check("Hide Fading Message", () => cfg.HideFading, v => cfg.HideFading = v);
+
+        ImGui.Spacing();
         ImGui.BeginDisabled(cfg.Hidden);
 
         ImGui.Separator();
         ImGui.TextDisabled("Display");
         ImGui.Spacing();
 
+        changed |= DrawFontPicker(cfg);
+        changed |= Drag("Font Size", () => cfg.FontSize, v => cfg.FontSize = v, 0.5f, 8f, 72f, "%.0f px");
+
+        if (showColorMode)
+            changed |= EnumCombo("Color Mode", () => (int) cfg.ColorMode, v => cfg.ColorMode = (ColorMode) v,
+                "Custom\0By Attack Type\0");
+
+        if (!showColorMode || cfg.ColorMode == ColorMode.Custom)
+            changed |= ColorEdit("Color", ref cfg.Color);
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.TextDisabled("Customization");
+        ImGui.Spacing();
+
+        changed |= EnumCombo("Animation", () => (int) cfg.AnimationType, v => cfg.AnimationType = (AnimationType) v,
+            "Vertical\0Fountain\0Float\0");
+
+        if (cfg.AnimationType == AnimationType.Fountain)
+        {
+            ImGui.Indent();
+            changed |= Drag("Fountain Width", () => cfg.FountainSpread, v => cfg.FountainSpread = v,
+                1f, 0f, 500f, "%.0f px/s");
+            ImGui.Unindent();
+        }
+
+        ImGui.Spacing();
+
+        if (showIcon)
+            changed |= Check("Show Icon", () => cfg.ShowIcon, v => cfg.ShowIcon = v);
+
+        if (showCritOptions)
+        {
+            changed |= Check("Emphasize Crits", () => cfg.MakeCritsBigger, v => cfg.MakeCritsBigger = v);
+            if (cfg.MakeCritsBigger)
+            {
+                ImGui.Indent();
+                changed |= Drag("Scale", () => cfg.CritScale, v => cfg.CritScale = v, 0.05f, 1.0f, 3.0f, "%.2fx");
+                ImGui.Unindent();
+            }
+        }
+
+        changed |= Check("Speed Override", () => cfg.OverrideFloatSpeed, v => cfg.OverrideFloatSpeed = v);
+        if (cfg.OverrideFloatSpeed)
+        {
+            ImGui.Indent();
+            changed |= Drag("Float Speed", () => cfg.FloatSpeed, v => cfg.FloatSpeed = v, 1f, 0f, 500f, "%.0f px/s");
+            ImGui.Unindent();
+        }
+
+        ImGui.EndDisabled();
+        return changed;
+    }
+
+    private bool DrawFontPicker(FlyTextTypeConfig cfg)
+    {
         ImGui.TextUnformatted("Font:");
         ImGui.SameLine();
         ImGui.TextDisabled(cfg.CustomFont != null ? FontFamilyName(cfg.CustomFont) : "Miedinger (Default)");
@@ -290,95 +304,52 @@ public class ConfigWindow : Window
         {
             _fontChooser = SingleFontChooserDialog.CreateAuto(_uiBuilder);
             if (cfg.CustomFont != null)
-                _fontChooser.SelectedFont = cfg.CustomFont with { SizePx = cfg.FontSize };
+                _fontChooser.SelectedFont = cfg.CustomFont with {SizePx = cfg.FontSize};
             _chooserTarget = cfg;
         }
-        if (cfg.CustomFont != null)
-        {
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Reset"))
-            {
-                _fontManager.ReleaseHandle(cfg.CustomFont);
-                cfg.CustomFont = null;
-                changed = true;
-            }
-        }
 
-        var fontSize = cfg.FontSize;
-        ImGui.SetNextItemWidth(150);
-        if (ImGui.DragFloat("Font Size", ref fontSize, 0.5f, 8f, 72f, "%.0f px")) { cfg.FontSize = fontSize; changed = true; }
+        if (cfg.CustomFont == null) return false;
 
-        if (showColorMode)
-        {
-            var colorMode = (int)cfg.ColorMode;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.Combo("Color Mode", ref colorMode, "Custom\0By Attack Type\0")) { cfg.ColorMode = (ColorMode)colorMode; changed = true; }
-        }
+        ImGui.SameLine();
+        if (!ImGui.SmallButton("Reset")) return false;
 
-        if (!showColorMode || cfg.ColorMode == ColorMode.Custom)
-        {
-            var color = UintToVec4(cfg.Color);
-            if (ImGui.ColorEdit4("Color", ref color)) { cfg.Color = Vec4ToUint(color); changed = true; }
-        }
+        _fontManager.ReleaseHandle(cfg.CustomFont);
+        cfg.CustomFont = null;
+        return true;
+    }
 
+    private static bool Check(string label, Func<bool> get, Action<bool> set)
+    {
+        var v = get();
+        if (!ImGui.Checkbox(label, ref v)) return false;
+        set(v);
+        return true;
+    }
+
+    private static bool Drag(string label, Func<float> get, Action<float> set,
+        float speed, float min, float max, string fmt, float width = 150f)
+    {
+        var v = get();
+        ImGui.SetNextItemWidth(width);
+        if (!ImGui.DragFloat(label, ref v, speed, min, max, fmt)) return false;
+        set(v);
+        return true;
+    }
+
+    private static bool EnumCombo(string label, Func<int> get, Action<int> set, string options, float width = 150f)
+    {
+        var v = get();
+        ImGui.SetNextItemWidth(width);
+        if (!ImGui.Combo(label, ref v, options)) return false;
+        set(v);
+        return true;
+    }
+
+    private static void Divider()
+    {
         ImGui.Spacing();
         ImGui.Separator();
-        ImGui.TextDisabled("Customization");
         ImGui.Spacing();
-
-        var animType = (int)cfg.AnimationType;
-        ImGui.SetNextItemWidth(150);
-        if (ImGui.Combo("Animation", ref animType, "Vertical\0Fountain\0Float\0"))
-        {
-            cfg.AnimationType = (AnimationType)animType;
-            changed = true;
-        }
-
-        if (cfg.AnimationType == AnimationType.Fountain)
-        {
-            ImGui.Indent();
-            var fSpread = cfg.FountainSpread;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Fountain Width", ref fSpread, 1f, 0f, 500f, "%.0f px/s")) { cfg.FountainSpread = fSpread; changed = true; }
-            ImGui.Unindent();
-        }
-
-        ImGui.Spacing();
-
-        if (showIcon)
-        {
-            var icon = cfg.ShowIcon;
-            if (ImGui.Checkbox("Show Icon", ref icon)) { cfg.ShowIcon = icon; changed = true; }
-        }
-
-        if (showCritOptions)
-        {
-            var crits = cfg.MakeCritsBigger;
-            if (ImGui.Checkbox("Emphasize Crits", ref crits)) { cfg.MakeCritsBigger = crits; changed = true; }
-            if (cfg.MakeCritsBigger)
-            {
-                ImGui.Indent();
-                var scale = cfg.CritScale;
-                ImGui.SetNextItemWidth(150);
-                if (ImGui.DragFloat("Scale", ref scale, 0.05f, 1.0f, 3.0f, "%.2fx")) { cfg.CritScale = scale; changed = true; }
-                ImGui.Unindent();
-            }
-        }
-
-        var overrideSpeed = cfg.OverrideFloatSpeed;
-        if (ImGui.Checkbox("Speed Override", ref overrideSpeed)) { cfg.OverrideFloatSpeed = overrideSpeed; changed = true; }
-        if (cfg.OverrideFloatSpeed)
-        {
-            ImGui.Indent();
-            var speed = cfg.FloatSpeed;
-            ImGui.SetNextItemWidth(150);
-            if (ImGui.DragFloat("Float Speed", ref speed, 1f, 0f, 500f, "%.0f px/s")) { cfg.FloatSpeed = speed; changed = true; }
-            ImGui.Unindent();
-        }
-
-        ImGui.EndDisabled();
-
-        return changed;
     }
 
     private static string FontFamilyName(SingleFontSpec spec)
@@ -388,17 +359,30 @@ public class ConfigWindow : Window
         return i >= 0 ? s[(i + 1)..] : s;
     }
 
-    private static Vector4 UintToVec4(uint c) => new(
-        (c & 0xFF) / 255f,
-        ((c >> 8) & 0xFF) / 255f,
-        ((c >> 16) & 0xFF) / 255f,
-        ((c >> 24) & 0xFF) / 255f);
+    private static bool ColorEdit(string label, ref uint color)
+    {
+        var v = UintToVec4(color);
+        if (!ImGui.ColorEdit4(label, ref v)) return false;
+        color = Vec4ToUint(v);
+        return true;
+    }
 
-    private static uint Vec4ToUint(Vector4 v) =>
-        ((uint)(v.W * 255f) << 24) |
-        ((uint)(v.Z * 255f) << 16) |
-        ((uint)(v.Y * 255f) << 8) |
-        (uint)(v.X * 255f);
+    private static Vector4 UintToVec4(uint c)
+    {
+        return new Vector4(
+            (c & 0xFF) / 255f,
+            ((c >> 8) & 0xFF) / 255f,
+            ((c >> 16) & 0xFF) / 255f,
+            ((c >> 24) & 0xFF) / 255f);
+    }
+
+    private static uint Vec4ToUint(Vector4 v)
+    {
+        return ((uint) (v.W * 255f) << 24) |
+               ((uint) (v.Z * 255f) << 16) |
+               ((uint) (v.Y * 255f) << 8) |
+               (uint) (v.X * 255f);
+    }
 
     private static bool DrawZone(FlyTextZone zone)
     {
@@ -407,10 +391,19 @@ public class ConfigWindow : Window
         var y = zone.Y;
 
         ImGui.SetNextItemWidth(120);
-        if (ImGui.DragFloat("X##zone", ref x, 1f, 0f, 9999f, "%.0f")) { zone.X = x; changed = true; }
+        if (ImGui.DragFloat("X##zone", ref x, 1f, 0f, 9999f, "%.0f"))
+        {
+            zone.X = x;
+            changed = true;
+        }
+
         ImGui.SameLine();
         ImGui.SetNextItemWidth(120);
-        if (ImGui.DragFloat("Y##zone", ref y, 1f, 0f, 9999f, "%.0f")) { zone.Y = y; changed = true; }
+        if (ImGui.DragFloat("Y##zone", ref y, 1f, 0f, 9999f, "%.0f"))
+        {
+            zone.Y = y;
+            changed = true;
+        }
 
         return changed;
     }

@@ -41,11 +41,10 @@ public class ZoneOverlay : Window
     {
         var changed = false;
 
-        changed |= DrawHandle("Incoming Damage",  _config.IncomingDamageZone,    Col(1.0f, 0.35f, 0.35f));
-        changed |= DrawHandle("Incoming Heal",    _config.IncomingHealZone,       Col(0.35f, 1.0f, 0.35f));
-        changed |= DrawHandle("Buffs / Debuffs",  _config.IncomingBuffDebuffZone, Col(1.0f, 1.0f, 0.35f));
+        changed |= DrawHandle("Incoming Damage", _config.IncomingDamageZone, Col(1.0f, 0.35f, 0.35f));
+        changed |= DrawHandle("Incoming Heal", _config.IncomingHealZone, Col(0.35f, 1.0f, 0.35f));
+        changed |= DrawHandle("Buffs / Debuffs", _config.IncomingBuffDebuffZone, Col(1.0f, 1.0f, 0.35f));
 
-        // Done button — top-right corner
         var doneSize = new Vector2(110, 28);
         ImGui.SetCursorScreenPos(ImGui.GetIO().DisplaySize - doneSize - new Vector2(16, 16));
         if (ImGui.Button("Done Editing", doneSize))
@@ -77,7 +76,7 @@ public class ZoneOverlay : Window
 
         var drawList = ImGui.GetWindowDrawList();
         var bgAlpha = isActive ? 0.85f : isHovered ? 0.65f : 0.45f;
-        var bgColor = WithAlpha(color, (uint)(bgAlpha * 255));
+        var bgColor = WithAlpha(color, (uint) (bgAlpha * 255));
         var borderColor = WithAlpha(color, 230);
 
         drawList.AddRectFilled(topLeft, topLeft + new Vector2(HandleWidth, HandleHeight), bgColor, 4f);
@@ -86,8 +85,8 @@ public class ZoneOverlay : Window
         // Centre the label inside the handle
         var textSize = ImGui.CalcTextSize(label);
         var textPos = zone.Position - textSize / 2f;
-        drawList.AddText(textPos + new Vector2(1, 1), 0x99000000, label);
-        drawList.AddText(textPos, 0xFFFFFFFF, label);
+        drawList.AddText(textPos + new Vector2(1, 1), FlyTextColor.ToImCol32(FlyTextColor.Black, 0x99), label);
+        drawList.AddText(textPos, FlyTextColor.ToImCol32(FlyTextColor.White), label);
 
         if (isHovered || isActive)
             ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
@@ -95,12 +94,16 @@ public class ZoneOverlay : Window
         return changed;
     }
 
-    private static uint Col(float r, float g, float b) =>
-        0xFF000000 |
-        ((uint)(b * 255) << 16) |
-        ((uint)(g * 255) << 8) |
-        (uint)(r * 255);
+    private static uint Col(float r, float g, float b)
+    {
+        return 0xFF000000 |
+               ((uint) (b * 255) << 16) |
+               ((uint) (g * 255) << 8) |
+               (uint) (r * 255);
+    }
 
-    private static uint WithAlpha(uint color, uint alpha) =>
-        (color & 0x00FFFFFF) | (alpha << 24);
+    private static uint WithAlpha(uint color, uint alpha)
+    {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
 }

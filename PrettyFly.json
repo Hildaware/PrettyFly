@@ -1,8 +1,9 @@
 {
   "Name": "PrettyFly",
   "Author": "Sel",
-  "Punchline": "Better FlyText",
-  "Description": "It's just better",
+  "Punchline": "Full FlyText replacement. No more spammy messages!",
+  "Description": "Full replacement for the default 'FlyText' (Scrolling text like damage, healing, etc). Fully customize the position (including above nameplate!), color, animation style, and much more!",
   "RepoUrl": "TODO",
+  "IconUrl": "TODO",
   "Tags": ["UI"]
 }

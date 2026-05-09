@@ -6,7 +6,7 @@ using PrettyFly.GameInterop;
 
 namespace PrettyFly;
 
-public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuration config,
+public class FlyTextRenderer(FlyTextManager manager, Configuration.Configuration config,
     IGameGui gameGui, FontManager fontManager, ITextureProvider textureProvider)
 {
     private readonly Dictionary<uint, ISharedImmediateTexture> _iconCache = new();
@@ -67,9 +67,9 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
                         break;
                 }
 
-                var byteAlpha = (uint)(entry.Alpha * 255f);
-                var textColor    = WithAlpha(entry.Color, byteAlpha);
-                var outlineColor = WithAlpha(0xFF000000,  (uint)(byteAlpha * 0.5f));
+                var byteAlpha = (uint) (entry.Alpha * 255f);
+                var textColor = WithAlpha(entry.Color, byteAlpha);
+                var outlineColor = WithAlpha(FlyTextColor.ToImCol32(FlyTextColor.Black), (uint) (byteAlpha * 0.5f));
 
                 var scale = effectiveFontSize / bakedSize;
                 if (entry.TextSize == Vector2.Zero)
@@ -84,7 +84,8 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
                 for (var oy = -1; oy <= 1; oy++)
                 {
                     if (ox == 0 && oy == 0) continue;
-                    drawList.AddText(font, effectiveFontSize, centeredPos + new Vector2(ox, oy), outlineColor, entry.Text);
+                    drawList.AddText(font, effectiveFontSize, centeredPos + new Vector2(ox, oy), outlineColor,
+                        entry.Text);
                 }
 
                 // Main text
@@ -99,25 +100,29 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
                     iconTex = textureProvider.GetFromGameIcon(new GameIconLookup(entry.IconId));
                     _iconCache[entry.IconId] = iconTex;
                 }
+
                 var wrap = iconTex.GetWrapOrEmpty();
                 drawList.AddImage(wrap.Handle, iconPos, iconPos + iconSize,
-                    Vector2.Zero, Vector2.One, WithAlpha(0xFFFFFFFF, byteAlpha));
+                    Vector2.Zero, Vector2.One, WithAlpha(FlyTextColor.ToImCol32(FlyTextColor.White), byteAlpha));
             }
         }
     }
 
-    private FlyTextTypeConfig? ResolveTypeConfig(FlyTextEntry entry) => entry.FlyTextType switch
+    private FlyTextTypeConfig? ResolveTypeConfig(FlyTextEntry entry)
     {
-        FlyTextType.DoT          => config.DoTConfig,
-        FlyTextType.AutoAttack   => config.AutoAttackConfig,
-        FlyTextType.Ability      => config.AbilityConfig,
-        FlyTextType.HoT            => config.HoTConfig,
-        FlyTextType.IncomingHeal   => config.IncomingHealConfig,
-        FlyTextType.IncomingDamage => config.IncomingDamageConfig,
-        FlyTextType.Buff           => config.BuffConfig,
-        FlyTextType.Debuff       => config.DebuffConfig,
-        _                        => null
-    };
+        return entry.FlyTextType switch
+        {
+            FlyTextType.DoT => config.DoTConfig,
+            FlyTextType.AutoAttack => config.AutoAttackConfig,
+            FlyTextType.Ability => config.AbilityConfig,
+            FlyTextType.HoT => config.HoTConfig,
+            FlyTextType.IncomingHeal => config.IncomingHealConfig,
+            FlyTextType.IncomingDamage => config.IncomingDamageConfig,
+            FlyTextType.Buff => config.BuffConfig,
+            FlyTextType.Debuff => config.DebuffConfig,
+            _ => null
+        };
+    }
 
     private Vector2? ResolveAnchor(FlyTextEntry entry)
     {
@@ -125,6 +130,7 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
         {
             case FlyTextCategory.OutgoingDamage or FlyTextCategory.OutgoingHeal when entry.ObjectAddress == nint.Zero:
                 return config.IncomingDamageZone.Position;
+
             // No target at tick time — fall back to the incoming damage zone so it's still visible.
             case FlyTextCategory.OutgoingDamage or FlyTextCategory.OutgoingHeal:
             {
@@ -151,8 +157,8 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
 
         var zone = entry.Category switch
         {
-            FlyTextCategory.IncomingDamage     => config.IncomingDamageZone,
-            FlyTextCategory.IncomingHeal       => config.IncomingHealZone,
+            FlyTextCategory.IncomingDamage => config.IncomingDamageZone,
+            FlyTextCategory.IncomingHeal => config.IncomingHealZone,
             FlyTextCategory.IncomingBuffDebuff => config.IncomingBuffDebuffZone,
             _ => null
         };
@@ -160,6 +166,8 @@ public class FlyTextRenderer( FlyTextManager manager, Configuration.Configuratio
         return zone?.Position;
     }
 
-    private static uint WithAlpha(uint color, uint alpha) =>
-        (color & 0x00FFFFFF) | (alpha << 24);
+    private static uint WithAlpha(uint color, uint alpha)
+    {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
 }

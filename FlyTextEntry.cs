@@ -20,6 +20,5 @@ public class FlyTextEntry
     public bool IsExpired => Age >= MaxLifetime;
     public float Alpha => MathF.Max(0f, 1f - Age / MaxLifetime);
 
-    // Cached by the renderer on first draw (Vector2.Zero = not yet computed).
     public Vector2 TextSize { get; set; }
 }

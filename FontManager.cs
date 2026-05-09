@@ -8,40 +8,23 @@ namespace PrettyFly;
 public class FontManager : IDisposable
 {
     private const float BakedSize = 48f;
-    public static float AtlasBakedSize => BakedSize;
 
     private readonly IFontAtlas _atlas;
-    private readonly IFontHandle _defaultHandle;
     private readonly Dictionary<SingleFontSpec, IFontHandle> _customHandles = new();
+    private readonly IFontHandle _defaultHandle;
 
     public FontManager(IDalamudPluginInterface pluginInterface)
     {
         _atlas = pluginInterface.UiBuilder.FontAtlas;
         var fontPath = Path.Combine(pluginInterface.AssemblyLocation.DirectoryName!, "Media", "Fonts", "Miedinger.ttf");
 
-        _defaultHandle = _atlas.NewDelegateFontHandle(
-            e => e.OnPreBuild(toolkit =>
-            {
-                e.Font = toolkit.AddFontFromFile(fontPath, new SafeFontConfig { SizePx = BakedSize });
-            }));
-    }
-
-    public IFontHandle GetHandle(SingleFontSpec? spec)
-    {
-        if (spec == null) return _defaultHandle;
-        if (!_customHandles.TryGetValue(spec, out var h))
+        _defaultHandle = _atlas.NewDelegateFontHandle(e => e.OnPreBuild(toolkit =>
         {
-            h = (spec with { SizePx = BakedSize }).CreateFontHandle(_atlas);
-            _customHandles[spec] = h;
-        }
-        return h;
+            e.Font = toolkit.AddFontFromFile(fontPath, new SafeFontConfig {SizePx = BakedSize});
+        }));
     }
 
-    public void ReleaseHandle(SingleFontSpec? spec)
-    {
-        if (spec != null && _customHandles.Remove(spec, out var h))
-            h.Dispose();
-    }
+    public static float AtlasBakedSize => BakedSize;
 
     public bool Ready => _defaultHandle.Available;
 
@@ -50,5 +33,20 @@ public class FontManager : IDisposable
         _defaultHandle.Dispose();
         foreach (var h in _customHandles.Values) h.Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    public IFontHandle GetHandle(SingleFontSpec? spec)
+    {
+        if (spec == null) return _defaultHandle;
+        if (_customHandles.TryGetValue(spec, out var h)) return h;
+        h = (spec with {SizePx = BakedSize}).CreateFontHandle(_atlas);
+        _customHandles[spec] = h;
+
+        return h;
+    }
+
+    public void ReleaseHandle(SingleFontSpec? spec)
+    {
+        if (spec != null && _customHandles.Remove(spec, out var h)) h.Dispose();
     }
 }

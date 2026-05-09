@@ -9,33 +9,13 @@ namespace PrettyFly.GameInterop;
 // Signature and field layout break on game patches; isolate all changes here.
 public sealed unsafe class CombatEventListener : IDisposable
 {
-    public record struct FlyTextEvent(
-        FlyTextKind Kind,
-        nint SourceAddress,
-        nint TargetAddress,
-        int Val1,
-        bool IsDoT,
-        byte ActionKind,
-        int ActionId);
-
-    private delegate void AddToScreenLogWithScreenLogKindDelegate(
-        Character* target,
-        Character* source,
-        FlyTextKind kind,
-        byte option,
-        byte actionKind,
-        int actionId,
-        int val1,
-        int val2,
-        int val3);
-
-    public event Action<FlyTextEvent>? OnFlyText;
+    private readonly Configuration.Configuration _config;
 
     private readonly Hook<AddToScreenLogWithScreenLogKindDelegate> _hook;
     private readonly IObjectTable _objectTable;
-    private readonly Configuration.Configuration _config;
 
-    public CombatEventListener(IGameInteropProvider gameInterop, IObjectTable objectTable, Configuration.Configuration config)
+    public CombatEventListener(IGameInteropProvider gameInterop, IObjectTable objectTable,
+        Configuration.Configuration config)
     {
         _objectTable = objectTable;
         _config = config;
@@ -45,16 +25,15 @@ public sealed unsafe class CombatEventListener : IDisposable
         _hook.Enable();
     }
 
-    private void Detour(
-        Character* target,
-        Character* source,
-        FlyTextKind kind,
-        byte option,
-        byte actionKind,
-        int actionId,
-        int val1,
-        int val2,
-        int val3)
+    public void Dispose()
+    {
+        _hook.Dispose();
+    }
+
+    public event Action<FlyTextEvent>? OnFlyText;
+
+    private void Detour(Character* target, Character* source, FlyTextKind kind, byte option,
+        byte actionKind, int actionId, int val1, int val2, int val3)
     {
         var localPlayer = _objectTable.LocalPlayer;
         if (localPlayer == null)
@@ -63,40 +42,47 @@ public sealed unsafe class CombatEventListener : IDisposable
             return;
         }
 
-        var localAddress  = localPlayer.Address;
-        var sourceAddress = (nint)source;
-        var targetAddress = (nint)target;
+        var localAddress = localPlayer.Address;
+        var sourceAddress = (nint) source;
+        var targetAddress = (nint) target;
 
         // DoT ticks: game reports source == target (affected entity, not original caster).
-        var isDot = kind == FlyTextKind.AutoAttackOrDot && option == 0 && actionKind == 0 && source == target;
+        var isDot = source == target && actionKind == 0 && option == 0 && kind == FlyTextKind.AutoAttackOrDot;
+        if ((isDot && targetAddress != localAddress) ||
+            (actionKind == 0 && targetAddress != localAddress && sourceAddress != localAddress
+             && kind is FlyTextKind.Healing or FlyTextKind.HealingCrit))
+            sourceAddress = localAddress;
 
-        // HoT source remap: periodic heal ticks have actionKind == 0; remap so outgoing HoTs on party members are caught.
-        var isHotTick = (kind == FlyTextKind.Healing || kind == FlyTextKind.HealingCrit) && actionKind == 0;
+        if (sourceAddress != localAddress && targetAddress != localAddress)
+        {
+            _hook.Original(target, source, kind, option, actionKind, actionId, val1, val2, val3);
+            return;
+        }
 
-        if (isDot     && targetAddress != localAddress) sourceAddress = localAddress;
-        if (isHotTick && targetAddress != localAddress && sourceAddress != localAddress) sourceAddress = localAddress;
+        // Non-combat kinds: only call Original (so FlyTextCreated fires) when the target is the
+        // local player — prevents outgoing debuff applications (e.g. Dia on an enemy) from
+        // appearing in the custom buff/debuff zone. Combat kinds are suppressed entirely when
+        // SuppressNative is set, since we render replacements ourselves.
+        if (!_config.SuppressNative || (targetAddress == localAddress && !IsReplacedCombatKind(kind)))
+            _hook.Original(target, source, kind, option, actionKind, actionId, val1, val2, val3);
 
-        var isOurs = sourceAddress == localAddress || targetAddress == localAddress;
+        OnFlyText?.Invoke(new FlyTextEvent(kind, sourceAddress, targetAddress, localAddress, val1, isDot, actionKind, actionId));
+    }
 
-        // Combat kinds we replace with custom entries — suppress native when isOurs.
-        var isCombatKind = kind is
+    private static bool IsReplacedCombatKind(FlyTextKind kind)
+    {
+        return kind is
             FlyTextKind.Damage or FlyTextKind.DamageCrit or
             FlyTextKind.DamageDh or FlyTextKind.DamageCritDh or
             FlyTextKind.AutoAttackOrDot or FlyTextKind.AutoAttackOrDotCrit or
             FlyTextKind.AutoAttackOrDotDh or FlyTextKind.AutoAttackOrDotCritDh or
             FlyTextKind.CriticalHit4 or FlyTextKind.HpDrain or
             FlyTextKind.Healing or FlyTextKind.HealingCrit;
-
-        // Non-combat kinds: only call Original (so FlyTextCreated fires) when the target is the
-        // local player — prevents outgoing debuff applications (e.g. Dia on an enemy) from
-        // appearing in the custom buff/debuff zone.
-        if (!isOurs || !_config.SuppressNative || (!isCombatKind && targetAddress == localAddress))
-            _hook.Original(target, source, kind, option, actionKind, actionId, val1, val2, val3);
-
-        if (!isOurs) return;
-
-        OnFlyText?.Invoke(new FlyTextEvent(kind, sourceAddress, targetAddress, val1, isDot, actionKind, actionId));
     }
 
-    public void Dispose() => _hook.Dispose();
+    public record struct FlyTextEvent(FlyTextKind Kind, nint SourceAddress, nint TargetAddress,
+        nint LocalAddress, int Val1, bool IsDoT, byte ActionKind, int ActionId);
+
+    private delegate void AddToScreenLogWithScreenLogKindDelegate(Character* target, Character* source,
+        FlyTextKind kind, byte option, byte actionKind, int actionId, int val1, int val2, int val3);
 }
