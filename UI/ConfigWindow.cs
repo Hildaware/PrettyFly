@@ -18,6 +18,8 @@ public class ConfigWindow : Window
     private readonly ZoneOverlay _zoneOverlay;
     private FlyTextTypeConfig? _chooserTarget;
     private SingleFontChooserDialog? _fontChooser;
+    private string _portabilityStatus = string.Empty;
+    private double _portabilityStatusUntil;
 
     public ConfigWindow(Configuration.Configuration config, IDalamudPluginInterface pluginInterface,
         ZoneOverlay zoneOverlay, FontManager fontManager, FlyTextManager flyTextManager)
@@ -107,8 +109,56 @@ public class ConfigWindow : Window
         if (ImGui.CollapsingHeader("Damage Colors"))
             changed |= DrawDamageColors();
 
+        Divider();
+        if (ImGui.CollapsingHeader("Import / Export"))
+            changed |= DrawPortability();
+
         ImGui.EndTabItem();
         return changed;
+    }
+
+    private bool DrawPortability()
+    {
+        ImGui.Spacing();
+        ImGui.TextDisabled("Share or back up your full configuration as a single string.");
+        ImGui.Spacing();
+
+        if (ImGui.Button("Export to Clipboard"))
+        {
+            ImGui.SetClipboardText(ConfigPortability.Export(_config));
+            SetPortabilityStatus("Copied to clipboard.");
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Import from Clipboard"))
+        {
+            var clipboard = ImGui.GetClipboardText();
+            if (!ConfigPortability.TryImport(clipboard, out var imported, out var error))
+            {
+                SetPortabilityStatus($"Import failed: {error}");
+                return false;
+            }
+
+            var resetCount = ConfigPortability.ValidateFonts(imported!);
+            ConfigPortability.ApplyTo(_config, imported!, _fontManager);
+            SetPortabilityStatus(resetCount > 0
+                ? $"Imported. {resetCount} missing font(s) reset to default."
+                : "Imported.");
+            return true;
+        }
+
+        if (!(ImGui.GetTime() < _portabilityStatusUntil) || _portabilityStatus.Length <= 0) return false;
+
+        ImGui.Spacing();
+        ImGui.TextDisabled(_portabilityStatus);
+
+        return false;
+    }
+
+    private void SetPortabilityStatus(string message)
+    {
+        _portabilityStatus = message;
+        _portabilityStatusUntil = ImGui.GetTime() + 5.0;
     }
 
     private void DrawZoneEditorRow()
