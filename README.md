@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Media/Images/icon.png" alt="PrettyFly" />
+</p>
+
 # PrettyFly
 
 A Dalamud plugin for Final Fantasy XIV that fully replaces the game's default FlyText (the floating combat numbers,
