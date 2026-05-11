@@ -121,7 +121,7 @@ public class Configuration : IPluginConfiguration
     {
         Color = FlyTextColor.ToImCol32(FlyTextColor.SoftRed),
         ColorMode = ColorMode.ByAttackType,
-        ShowIcon = true, MakeCritsBigger = true, CritScale = 1.5f
+        ShowIcon = false, MakeCritsBigger = true, CritScale = 1.5f
     };
 
     public FlyTextTypeConfig HoTConfig { get; set; } = new()
