@@ -93,6 +93,25 @@ public class ConfigWindow : Window
         changed |= Check("Quiet Mode (immune hits only)", () => _config.QuietMode, v => _config.QuietMode = v);
 
         Divider();
+        ImGui.TextDisabled("Filter native FlyText that doesn't involve you:");
+        changed |= Check("Filter all bystander FlyText (everything not involving you)",
+            () => _config.FilterAllBystanders, v => _config.FilterAllBystanders = v);
+
+        ImGui.BeginDisabled(_config.FilterAllBystanders);
+        ImGui.Indent();
+        changed |= Check("Filter NPC → NPC",
+            () => _config.FilterNpcToNpc, v => _config.FilterNpcToNpc = v);
+        changed |= Check("Filter Party → NPC",
+            () => _config.FilterPartyToNpc, v => _config.FilterPartyToNpc = v);
+        changed |= Check("Filter Other Players → NPC",
+            () => _config.FilterOtherPlayersToNpc, v => _config.FilterOtherPlayersToNpc = v);
+        changed |= Check("Filter Other Players → Other Players",
+            () => _config.FilterOtherPlayersToOtherPlayers,
+            v => _config.FilterOtherPlayersToOtherPlayers = v);
+        ImGui.Unindent();
+        ImGui.EndDisabled();
+
+        Divider();
         changed |= Drag("FlyText Y Offset", () => _config.NameplateYOffset, v => _config.NameplateYOffset = v,
             0.5f, -200f, 200f, "%.0f px");
 

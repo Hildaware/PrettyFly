@@ -23,7 +23,7 @@ public sealed class Plugin : IDalamudPlugin
     public Plugin(IDalamudPluginInterface pluginInterface, IFlyTextGui flyTextGui, IGameGui gameGui,
         IObjectTable objectTable, IFramework framework, ICommandManager commandManager,
         IGameInteropProvider gameInterop,
-        IDataManager dataManager, ITextureProvider textureProvider)
+        IDataManager dataManager, ITextureProvider textureProvider, IPluginLog log)
     {
         _pluginInterface = pluginInterface;
         _commandManager = commandManager;
@@ -31,8 +31,9 @@ public sealed class Plugin : IDalamudPlugin
         var config = pluginInterface.GetPluginConfig() as Configuration.Configuration ??
                      new Configuration.Configuration();
 
-        _combatListener = new CombatEventListener(gameInterop, objectTable, config);
-        _flyTextManager = new FlyTextManager(config, flyTextGui, framework, _combatListener, dataManager);
+        var bystanderFilter = new BystanderFilter(config);
+        _combatListener = new CombatEventListener(gameInterop, objectTable, bystanderFilter, config);
+        _flyTextManager = new FlyTextManager(config, flyTextGui, framework, _combatListener, dataManager, log);
         _fontManager = new FontManager(pluginInterface);
         _flyTextRenderer = new FlyTextRenderer(_flyTextManager, config, gameGui, _fontManager, textureProvider);
 

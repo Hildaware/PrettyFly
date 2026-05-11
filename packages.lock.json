@@ -2,12 +2,6 @@
   "version": 1,
   "dependencies": {
     "net10.0-windows7.0": {
-      "Colourful": {
-        "type": "Direct",
-        "requested": "[3.2.0, )",
-        "resolved": "3.2.0",
-        "contentHash": "kCWbQLDDbI+KImpxYC7rmeNg3toWyWoc6mMBJ6sJX3VJdEZENfzbtdLLgIJECviQhh0SltjeY5FljsZdPmv78g=="
-      },
       "DalamudPackager": {
         "type": "Direct",
         "requested": "[15.0.0, )",

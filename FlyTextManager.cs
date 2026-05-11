@@ -20,16 +20,19 @@ public class FlyTextManager : IDisposable
     private readonly IFlyTextGui _flyTextGui;
     private readonly IFramework _framework;
     private readonly Dictionary<nint, int> _lastAbilityByTarget = new();
+    private readonly IPluginLog _log;
     private readonly Queue<(FlyTextEntry Entry, float SpawnAt)> _pendingTest = new();
     private float _testElapsed;
 
     public FlyTextManager(Configuration.Configuration config, IFlyTextGui flyTextGui,
-        IFramework framework, CombatEventListener combatListener, IDataManager dataManager)
+        IFramework framework, CombatEventListener combatListener, IDataManager dataManager,
+        IPluginLog log)
     {
         _config = config;
         _flyTextGui = flyTextGui;
         _framework = framework;
         _combatListener = combatListener;
+        _log = log;
         _actionSheet = dataManager.GetExcelSheet<LuminaAction>();
 
         _flyTextGui.FlyTextCreated += OnFlyTextCreated;
@@ -112,6 +115,7 @@ public class FlyTextManager : IDisposable
                 _lastAbilityByTarget.Remove(_abilityTargetOrder.Dequeue());
             return;
         }
+
         _lastAbilityByTarget[targetAddress] = actionId;
     }
 
@@ -337,7 +341,10 @@ public class FlyTextManager : IDisposable
         return (offsetX, velocityX);
     }
 
-    private static float RandomSigned() => (float) (Rng.NextDouble() * 2.0 - 1.0);
+    private static float RandomSigned()
+    {
+        return (float) (Rng.NextDouble() * 2.0 - 1.0);
+    }
 
     private static bool IsCritKind(FlyTextKind kind)
     {

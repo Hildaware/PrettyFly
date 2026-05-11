@@ -63,6 +63,12 @@ public class Configuration : IPluginConfiguration
     public bool QuietMode { get; set; }
     public bool TruncateLargeNumbers { get; set; } = true;
 
+    public bool FilterAllBystanders { get; set; }
+    public bool FilterNpcToNpc { get; set; }
+    public bool FilterPartyToNpc { get; set; }
+    public bool FilterOtherPlayersToNpc { get; set; }
+    public bool FilterOtherPlayersToOtherPlayers { get; set; }
+
     public float NameplateYOffset { get; set; }
 
     public bool AttachIncomingHealToNameplate { get; set; } = true;

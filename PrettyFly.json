@@ -3,7 +3,8 @@
   "Author": "Sel",
   "Punchline": "Full FlyText replacement. No more spammy messages!",
   "Description": "Full replacement for the default 'FlyText' (Scrolling text like damage, healing, etc). Fully customize the position (including above nameplate!), color, animation style, and much more!",
-  "RepoUrl": "TODO",
-  "IconUrl": "TODO",
-  "Tags": ["UI"]
+  "RepoUrl": "https://github.com/Hildaware/PrettyFly",
+  "Tags": [
+    "UI"
+  ]
 }

@@ -2,22 +2,24 @@ using Dalamud.Game.Gui.FlyText;
 using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
 
 namespace PrettyFly.GameInterop;
 
 // Hooks AddToScreenLogWithScreenLogKind — the game function that fires for every combat event.
-// Signature and field layout break on game patches; isolate all changes here.
 public sealed unsafe class CombatEventListener : IDisposable
 {
+    private readonly BystanderFilter _bystanderFilter;
     private readonly Configuration.Configuration _config;
 
     private readonly Hook<AddToScreenLogWithScreenLogKindDelegate> _hook;
     private readonly IObjectTable _objectTable;
 
     public CombatEventListener(IGameInteropProvider gameInterop, IObjectTable objectTable,
-        Configuration.Configuration config)
+        BystanderFilter bystanderFilter, Configuration.Configuration config)
     {
         _objectTable = objectTable;
+        _bystanderFilter = bystanderFilter;
         _config = config;
         _hook = gameInterop.HookFromSignature<AddToScreenLogWithScreenLogKindDelegate>(
             "E8 ?? ?? ?? ?? BF ?? ?? ?? ?? EB 39",
@@ -48,25 +50,30 @@ public sealed unsafe class CombatEventListener : IDisposable
 
         // DoT ticks: game reports source == target (affected entity, not original caster).
         var isDot = source == target && actionKind == 0 && option == 0 && kind == FlyTextKind.AutoAttackOrDot;
-        if ((isDot && targetAddress != localAddress) ||
-            (actionKind == 0 && targetAddress != localAddress && sourceAddress != localAddress
-             && kind is FlyTextKind.Healing or FlyTextKind.HealingCrit))
+        var isHotTick = actionKind == 0 && targetAddress != localAddress && sourceAddress != localAddress
+                        && kind is FlyTextKind.Healing or FlyTextKind.HealingCrit;
+        var isOwnedCompanion = source != null
+                               && (source->GameObject.SubKind == (byte) BattleNpcSubKind.Pet
+                                   || source->GameObject.SubKind == (byte) BattleNpcSubKind.Buddy)
+                               && source->CompanionOwnerId == localPlayer.GameObjectId;
+
+        if ((isDot && targetAddress != localAddress) || isHotTick || isOwnedCompanion)
             sourceAddress = localAddress;
 
         if (sourceAddress != localAddress && targetAddress != localAddress)
         {
-            _hook.Original(target, source, kind, option, actionKind, actionId, val1, val2, val3);
+            if (!_bystanderFilter.ShouldSuppress(source, target))
+                _hook.Original(target, source, kind, option, actionKind, actionId, val1, val2, val3);
             return;
         }
 
         // Non-combat kinds: only call Original (so FlyTextCreated fires) when the target is the
-        // local player — prevents outgoing debuff applications (e.g. Dia on an enemy) from
-        // appearing in the custom buff/debuff zone. Combat kinds are suppressed entirely when
-        // SuppressNative is set, since we render replacements ourselves.
+        // local player
         if (!_config.SuppressNative || (targetAddress == localAddress && !IsReplacedCombatKind(kind)))
             _hook.Original(target, source, kind, option, actionKind, actionId, val1, val2, val3);
 
-        OnFlyText?.Invoke(new FlyTextEvent(kind, sourceAddress, targetAddress, localAddress, val1, isDot, actionKind, actionId));
+        OnFlyText?.Invoke(new FlyTextEvent(kind, sourceAddress, targetAddress, localAddress, val1, isDot, actionKind,
+            actionId));
     }
 
     private static bool IsReplacedCombatKind(FlyTextKind kind)
