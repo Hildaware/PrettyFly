@@ -53,6 +53,7 @@ public sealed unsafe class CombatEventListener : IDisposable
         var isHotTick = actionKind == 0 && targetAddress != localAddress && sourceAddress != localAddress
                         && kind is FlyTextKind.Healing or FlyTextKind.HealingCrit;
         var isOwnedCompanion = source != null
+                               && _config.ShowCompanionFlyText
                                && (source->GameObject.SubKind == (byte) BattleNpcSubKind.Pet
                                    || source->GameObject.SubKind == (byte) BattleNpcSubKind.Buddy)
                                && source->CompanionOwnerId == localPlayer.GameObjectId;

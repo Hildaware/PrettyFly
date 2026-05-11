@@ -114,6 +114,9 @@ public class ConfigWindow : Window
                 v => _config.FilterOtherPlayersToOtherPlayers = v);
         }
 
+        changed |= Check("Show Companion FlyText (pets and chocobo, bypasses bystander filters)",
+            () => _config.ShowCompanionFlyText, v => _config.ShowCompanionFlyText = v);
+
         Divider();
         changed |= Drag("FlyText Y Offset", () => _config.NameplateYOffset, v => _config.NameplateYOffset = v,
             0.5f, -200f, 200f, "%.0f px");

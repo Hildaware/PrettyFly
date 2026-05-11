@@ -68,6 +68,7 @@ public class Configuration : IPluginConfiguration
     public bool FilterPartyToNpc { get; set; }
     public bool FilterOtherPlayersToNpc { get; set; }
     public bool FilterOtherPlayersToOtherPlayers { get; set; }
+    public bool ShowCompanionFlyText { get; set; }
 
     public float NameplateYOffset { get; set; }
 
