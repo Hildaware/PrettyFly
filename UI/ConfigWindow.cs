@@ -2,6 +2,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.FontIdentifier;
 using Dalamud.Interface.ImGuiFontChooserDialog;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using PrettyFly.Configuration;
@@ -40,26 +41,27 @@ public class ConfigWindow : Window
 
     public override void Draw()
     {
-        var changed = ResolvePendingFontChooser();
+        var changed = ResolvePendingFontSelector();
 
-        if (!ImGui.BeginTabBar("PrettyFlyTabs")) return;
+        using (var bar = ImRaii.TabBar("PrettyFlyTabs"))
+        {
+            if (!bar) return;
 
-        changed |= DrawGeneralTab();
-        changed |= TypeTab("Auto-Attacks", _config.AutoAttackConfig, false);
-        changed |= TypeTab("Abilities", _config.AbilityConfig);
-        changed |= TypeTab("DoTs", _config.DoTConfig);
-        changed |= DrawHealsTab();
-        changed |= TypeTab("HoTs", _config.HoTConfig);
-        changed |= DrawIncomingDamageTab();
-        changed |= DrawBuffsDebuffsTab();
-
-        ImGui.EndTabBar();
+            changed |= DrawGeneralTab();
+            changed |= TypeTab("Auto-Attacks", _config.AutoAttackConfig, false);
+            changed |= TypeTab("Abilities", _config.AbilityConfig);
+            changed |= TypeTab("DoTs", _config.DoTConfig);
+            changed |= DrawHealsTab();
+            changed |= TypeTab("HoTs", _config.HoTConfig);
+            changed |= DrawIncomingDamageTab();
+            changed |= DrawBuffsDebuffsTab();
+        }
 
         if (changed)
             _config.Save(_pluginInterface);
     }
 
-    private bool ResolvePendingFontChooser()
+    private bool ResolvePendingFontSelector()
     {
         if (_fontChooser is not {ResultTask.IsCompleted: true}) return false;
 
@@ -80,7 +82,8 @@ public class ConfigWindow : Window
 
     private bool DrawGeneralTab()
     {
-        if (!ImGui.BeginTabItem("General")) return false;
+        using var tab = ImRaii.TabItem("General");
+        if (!tab) return false;
 
         ImGui.Spacing();
         var changed = false;
@@ -97,19 +100,19 @@ public class ConfigWindow : Window
         changed |= Check("Filter all bystander FlyText (everything not involving you)",
             () => _config.FilterAllBystanders, v => _config.FilterAllBystanders = v);
 
-        ImGui.BeginDisabled(_config.FilterAllBystanders);
-        ImGui.Indent();
-        changed |= Check("Filter NPC → NPC",
-            () => _config.FilterNpcToNpc, v => _config.FilterNpcToNpc = v);
-        changed |= Check("Filter Party → NPC",
-            () => _config.FilterPartyToNpc, v => _config.FilterPartyToNpc = v);
-        changed |= Check("Filter Other Players → NPC",
-            () => _config.FilterOtherPlayersToNpc, v => _config.FilterOtherPlayersToNpc = v);
-        changed |= Check("Filter Other Players → Other Players",
-            () => _config.FilterOtherPlayersToOtherPlayers,
-            v => _config.FilterOtherPlayersToOtherPlayers = v);
-        ImGui.Unindent();
-        ImGui.EndDisabled();
+        using (ImRaii.Disabled(_config.FilterAllBystanders))
+        using (ImRaii.PushIndent())
+        {
+            changed |= Check("Filter NPC → NPC",
+                () => _config.FilterNpcToNpc, v => _config.FilterNpcToNpc = v);
+            changed |= Check("Filter Party → NPC",
+                () => _config.FilterPartyToNpc, v => _config.FilterPartyToNpc = v);
+            changed |= Check("Filter Other Players → NPC",
+                () => _config.FilterOtherPlayersToNpc, v => _config.FilterOtherPlayersToNpc = v);
+            changed |= Check("Filter Other Players → Other Players",
+                () => _config.FilterOtherPlayersToOtherPlayers,
+                v => _config.FilterOtherPlayersToOtherPlayers = v);
+        }
 
         Divider();
         changed |= Drag("FlyText Y Offset", () => _config.NameplateYOffset, v => _config.NameplateYOffset = v,
@@ -132,7 +135,6 @@ public class ConfigWindow : Window
         if (ImGui.CollapsingHeader("Import / Export"))
             changed |= DrawPortability();
 
-        ImGui.EndTabItem();
         return changed;
     }
 
@@ -185,10 +187,11 @@ public class ConfigWindow : Window
         ImGui.TextDisabled("Zone Editor");
         ImGui.SameLine();
         var editing = _zoneOverlay.IsOpen;
-        if (editing) ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.6f, 0.2f, 0.2f, 1f));
-        if (ImGui.SmallButton(editing ? "Stop Editing" : "Edit on Screen"))
-            _zoneOverlay.IsOpen = !_zoneOverlay.IsOpen;
-        if (editing) ImGui.PopStyleColor();
+        using (ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.6f, 0.2f, 0.2f, 1f), editing))
+        {
+            if (ImGui.SmallButton(editing ? "Stop Editing" : "Edit on Screen"))
+                _zoneOverlay.IsOpen = !_zoneOverlay.IsOpen;
+        }
         ImGui.SameLine();
         if (ImGui.SmallButton("Test")) _flyTextManager.SpawnTest();
     }
@@ -201,29 +204,32 @@ public class ConfigWindow : Window
         ImGui.Spacing();
 
         ImGui.TextUnformatted("Attack Type");
-        ImGui.Indent();
-        changed |= ColorEdit("Physical", ref _config.AttackTypeColorPhysical);
-        changed |= ColorEdit("Magic (unaspected)", ref _config.AttackTypeColorMagic);
-        changed |= ColorEdit("Darkness", ref _config.AttackTypeColorDarkness);
-        ImGui.Unindent();
+        using (ImRaii.PushIndent())
+        {
+            changed |= ColorEdit("Physical", ref _config.AttackTypeColorPhysical);
+            changed |= ColorEdit("Magic (unaspected)", ref _config.AttackTypeColorMagic);
+            changed |= ColorEdit("Darkness", ref _config.AttackTypeColorDarkness);
+        }
 
         ImGui.Spacing();
         ImGui.TextUnformatted("Element (overrides Attack Type)");
-        ImGui.Indent();
-        changed |= ColorEdit("Fire", ref _config.ElementColorFire);
-        changed |= ColorEdit("Ice", ref _config.ElementColorIce);
-        changed |= ColorEdit("Wind", ref _config.ElementColorWind);
-        changed |= ColorEdit("Earth", ref _config.ElementColorEarth);
-        changed |= ColorEdit("Thunder", ref _config.ElementColorThunder);
-        changed |= ColorEdit("Water", ref _config.ElementColorWater);
-        changed |= ColorEdit("Holy", ref _config.ElementColorHoly);
-        ImGui.Unindent();
+        using (ImRaii.PushIndent())
+        {
+            changed |= ColorEdit("Fire", ref _config.ElementColorFire);
+            changed |= ColorEdit("Ice", ref _config.ElementColorIce);
+            changed |= ColorEdit("Wind", ref _config.ElementColorWind);
+            changed |= ColorEdit("Earth", ref _config.ElementColorEarth);
+            changed |= ColorEdit("Thunder", ref _config.ElementColorThunder);
+            changed |= ColorEdit("Water", ref _config.ElementColorWater);
+            changed |= ColorEdit("Holy", ref _config.ElementColorHoly);
+        }
         return changed;
     }
 
     private bool DrawHealsTab()
     {
-        if (!ImGui.BeginTabItem("Heals")) return false;
+        using var tab = ImRaii.TabItem("Heals");
+        if (!tab) return false;
 
         ImGui.Spacing();
         var changed = Check("Attach to Player Nameplate",
@@ -241,26 +247,26 @@ public class ConfigWindow : Window
             changed |= DrawTypeConfig(_config.IncomingHealConfig);
         }
 
-        ImGui.EndTabItem();
         return changed;
     }
 
     private bool DrawIncomingDamageTab()
     {
-        if (!ImGui.BeginTabItem("Incoming Damage")) return false;
+        using var tab = ImRaii.TabItem("Incoming Damage");
+        if (!tab) return false;
 
         ImGui.Spacing();
         var changed = DrawTypeConfig(_config.IncomingDamageConfig);
         ImGui.Spacing();
         ImGui.TextDisabled("Zone");
         changed |= DrawZone(_config.IncomingDamageZone);
-        ImGui.EndTabItem();
         return changed;
     }
 
     private bool DrawBuffsDebuffsTab()
     {
-        if (!ImGui.BeginTabItem("Buffs / Debuffs")) return false;
+        using var tab = ImRaii.TabItem("Buffs / Debuffs");
+        if (!tab) return false;
 
         ImGui.Spacing();
         var changed = DrawCollapsibleTypeConfig("Buffs", "buff", _config.BuffConfig);
@@ -270,7 +276,6 @@ public class ConfigWindow : Window
         ImGui.Spacing();
         ImGui.TextDisabled("Zone");
         changed |= DrawZone(_config.IncomingBuffDebuffZone);
-        ImGui.EndTabItem();
         return changed;
     }
 
@@ -278,20 +283,17 @@ public class ConfigWindow : Window
     {
         if (!ImGui.CollapsingHeader(header)) return false;
         ImGui.Spacing();
-        ImGui.PushID(id);
-        var changed = DrawTypeConfig(cfg, showColorMode: false, showCritOptions: false, showFadingOption: true);
-        ImGui.PopID();
-        return changed;
+        using var pushed = ImRaii.PushId(id);
+        return DrawTypeConfig(cfg, showColorMode: false, showCritOptions: false, showFadingOption: true);
     }
 
     private bool TypeTab(string name, FlyTextTypeConfig cfg, bool showIcon = true,
         bool showColorMode = true, bool showCritOptions = true, bool showFadingOption = false)
     {
-        if (!ImGui.BeginTabItem(name)) return false;
+        using var tab = ImRaii.TabItem(name);
+        if (!tab) return false;
         ImGui.Spacing();
-        var changed = DrawTypeConfig(cfg, showIcon, showColorMode, showCritOptions, showFadingOption);
-        ImGui.EndTabItem();
-        return changed;
+        return DrawTypeConfig(cfg, showIcon, showColorMode, showCritOptions, showFadingOption);
     }
 
     private bool DrawTypeConfig(FlyTextTypeConfig cfg, bool showIcon = true, bool showColorMode = true,
@@ -303,7 +305,7 @@ public class ConfigWindow : Window
             changed |= Check("Hide Fading Message", () => cfg.HideFading, v => cfg.HideFading = v);
 
         ImGui.Spacing();
-        ImGui.BeginDisabled(cfg.Hidden);
+        using var disabled = ImRaii.Disabled(cfg.Hidden);
 
         ImGui.Separator();
         ImGui.TextDisabled("Display");
@@ -329,10 +331,9 @@ public class ConfigWindow : Window
 
         if (cfg.AnimationType == AnimationType.Fountain)
         {
-            ImGui.Indent();
+            using var indent = ImRaii.PushIndent();
             changed |= Drag("Fountain Width", () => cfg.FountainSpread, v => cfg.FountainSpread = v,
                 1f, 0f, 500f, "%.0f px/s");
-            ImGui.Unindent();
         }
 
         ImGui.Spacing();
@@ -345,21 +346,18 @@ public class ConfigWindow : Window
             changed |= Check("Emphasize Crits", () => cfg.MakeCritsBigger, v => cfg.MakeCritsBigger = v);
             if (cfg.MakeCritsBigger)
             {
-                ImGui.Indent();
+                using var indent = ImRaii.PushIndent();
                 changed |= Drag("Scale", () => cfg.CritScale, v => cfg.CritScale = v, 0.05f, 1.0f, 3.0f, "%.2fx");
-                ImGui.Unindent();
             }
         }
 
         changed |= Check("Speed Override", () => cfg.OverrideFloatSpeed, v => cfg.OverrideFloatSpeed = v);
         if (cfg.OverrideFloatSpeed)
         {
-            ImGui.Indent();
+            using var indent = ImRaii.PushIndent();
             changed |= Drag("Float Speed", () => cfg.FloatSpeed, v => cfg.FloatSpeed = v, 1f, 0f, 500f, "%.0f px/s");
-            ImGui.Unindent();
         }
 
-        ImGui.EndDisabled();
         return changed;
     }
 
@@ -407,11 +405,22 @@ public class ConfigWindow : Window
 
     private static bool EnumCombo(string label, Func<int> get, Action<int> set, string options, float width = 150f)
     {
-        var v = get();
+        var current = get();
+        var items = options.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var preview = current >= 0 && current < items.Length ? items[current] : string.Empty;
+
         ImGui.SetNextItemWidth(width);
-        if (!ImGui.Combo(label, ref v, options)) return false;
-        set(v);
-        return true;
+        using var combo = ImRaii.Combo(label, preview);
+        if (!combo) return false;
+
+        var changed = false;
+        for (var i = 0; i < items.Length; i++)
+        {
+            if (!ImGui.Selectable(items[i], i == current)) continue;
+            set(i);
+            changed = true;
+        }
+        return changed;
     }
 
     private static void Divider()
