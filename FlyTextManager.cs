@@ -10,16 +10,13 @@ namespace PrettyFly;
 
 public class FlyTextManager : IDisposable
 {
-    private const int AbilityTargetCacheCapacity = 128;
     private static readonly Random Rng = new();
-    private readonly Queue<nint> _abilityTargetOrder = new();
     private readonly ExcelSheet<LuminaAction>? _actionSheet;
     private readonly CombatEventListener _combatListener;
     private readonly Configuration.Configuration _config;
     private readonly List<FlyTextEntry> _entries = [];
     private readonly IFlyTextGui _flyTextGui;
     private readonly IFramework _framework;
-    private readonly Dictionary<nint, int> _lastAbilityByTarget = new();
     private readonly IPluginLog _log;
     private readonly Queue<(FlyTextEntry Entry, float SpawnAt)> _pendingTest = new();
     private float _testElapsed;
@@ -70,13 +67,6 @@ public class FlyTextManager : IDisposable
         var typeConfig = ResolveTypeConfig(flyTextType);
         if (typeConfig?.Hidden == true) return;
 
-        // Cache outgoing ability action IDs per target so DoT ticks can look them up.
-        if (isOutgoing && e.ActionId != 0 && flyTextType == FlyTextType.Ability)
-            CacheOutgoingAbility(e.TargetAddress, e.ActionId);
-
-        var effectiveActionId = e.ActionId != 0 ? e.ActionId
-            : e.IsDoT && _lastAbilityByTarget.TryGetValue(e.TargetAddress, out var cached) ? cached : 0;
-
         var isCrit = IsCritKind(e.Kind);
         var isDh = IsDirectHitKind(e.Kind);
         var animType = ResolveAnimationType(typeConfig, isCrit, isDh);
@@ -89,6 +79,12 @@ public class FlyTextManager : IDisposable
             _ => nint.Zero
         };
 
+        // Ticks resolve their action ID via the status registry so the icon and element/attack
+        // color match the casting spell. Non-tick events use the event's own ActionId.
+        var effectiveActionId = e.TickStatusId != 0
+            ? (int) ResolveTickActionId(e.TickStatusId, isHot)
+            : e.ActionId;
+
         _entries.Add(new FlyTextEntry
         {
             Text = FormatValue(e.Val1, _config.TruncateLargeNumbers),
@@ -97,7 +93,7 @@ public class FlyTextManager : IDisposable
             IsCrit = isCrit,
             IsDirectHit = isDh,
             ObjectAddress = objectAddress,
-            IconId = ResolveIconId(effectiveActionId),
+            IconId = ResolveActionIcon(effectiveActionId),
             Color = ResolveEntryColor(typeConfig, effectiveActionId, e.Kind),
             MaxLifetime = _config.EntryLifetime,
             AnimationType = animType,
@@ -106,17 +102,10 @@ public class FlyTextManager : IDisposable
         });
     }
 
-    private void CacheOutgoingAbility(nint targetAddress, int actionId)
+    private static uint ResolveTickActionId(uint tickStatusId, bool isHot)
     {
-        if (_lastAbilityByTarget.TryAdd(targetAddress, actionId))
-        {
-            _abilityTargetOrder.Enqueue(targetAddress);
-            if (_lastAbilityByTarget.Count > AbilityTargetCacheCapacity)
-                _lastAbilityByTarget.Remove(_abilityTargetOrder.Dequeue());
-            return;
-        }
-
-        _lastAbilityByTarget[targetAddress] = actionId;
+        var kind = isHot ? StatusTickRegistry.TickKind.Hot : StatusTickRegistry.TickKind.Dot;
+        return StatusTickRegistry.GetActionId(kind, tickStatusId);
     }
 
     private void OnFlyTextCreated(
@@ -258,7 +247,7 @@ public class FlyTextManager : IDisposable
         return typeConfig.Color;
     }
 
-    private uint ResolveIconId(int actionId)
+    private uint ResolveActionIcon(int actionId)
     {
         if (actionId <= 0 || _actionSheet == null) return 0;
         return _actionSheet.GetRow((uint) actionId).Icon;

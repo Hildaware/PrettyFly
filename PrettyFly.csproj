@@ -38,11 +38,9 @@
 
     <!-- Dalamud Configuration -->
     <PropertyGroup>
-        <!-- Distribution version for GitHub CI. 'release' is currently .NET 5 -->
         <DalamudCIDist>release</DalamudCIDist>
         <DalamudVersion>dev</DalamudVersion>
         <DalamudLocal>../dalamud/</DalamudLocal>
-        <!--<DalamudLibPath>$(APPDATA)\XIVLauncher\addon\Hooks\$(DalamudVersion)\</DalamudLibPath>-->
         <DalamudLibPath Condition="'$(DALAMUD_HOME)' == ''">$(MSBuildProjectDirectory)/$(DalamudLocal)</DalamudLibPath>
     </PropertyGroup>
 
@@ -54,14 +52,6 @@
             $(DalamudLibPath);
         </AssemblySearchPaths>
     </PropertyGroup>
-
-    <!-- Included Content -->
-    <!--<ItemGroup>-->
-    <!--    <Content Include="$(ProjectDir)DelvUI.json" CopyToOutputDirectory="Always" />-->
-    <!--    <Content Include="$(ProjectDir)changelog.md" CopyToOutputDirectory="Always" />-->
-    <!--    <Content Include="$(ProjectDir)Media\**" CopyToOutputDirectory="PreserveNewest" />-->
-    <!-- <Content Include="$(ProjectDir)Media\Images\icon.png" Link="images/icon.png" CopyToOutputDirectory="PreserveNewest" Visible="false" /> -->
-    <!--</ItemGroup>-->
 
     <ItemGroup>
         <Content Include=".gitignore"/>
