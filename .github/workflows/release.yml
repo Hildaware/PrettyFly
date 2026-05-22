@@ -1,0 +1,209 @@
+name: Release PrettyFly
+
+on:
+  push:
+    tags:
+      - 'release/[0-9]+.[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '4-part version (e.g. 7.5.0.1).'
+        required: true
+        type: string
+      dry_run:
+        description: 'Skip cross-repo writes (build + upload artifacts only).'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+    steps:
+      - name: Resolve version and mode
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $version = "${{ inputs.version }}"
+            Write-Host "workflow_dispatch (dry_run=$env:DRY_RUN) version=$version"
+          } else {
+            $version = "${{ github.ref_name }}" -replace '^release/', ''
+            Write-Host "tag push version=$version"
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            Write-Error "Version '$version' is not 4-part dotted decimal"
+            exit 1
+          }
+          "PRETTYFLY_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build Release with version override
+        shell: pwsh
+        run: |
+          dotnet build PrettyFly.csproj -c Release `
+            -p:Version=$env:PRETTYFLY_VERSION `
+            -p:AssemblyVersion=$env:PRETTYFLY_VERSION `
+            -p:FileVersion=$env:PRETTYFLY_VERSION `
+            -p:InformationalVersion=$env:PRETTYFLY_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage release artifact
+        shell: pwsh
+        run: |
+          # DalamudPackager (bundled with Dalamud.NET.Sdk) writes latest.zip under bin/Release.
+          $latest = Get-ChildItem -Path "bin/Release" -Recurse -Filter "latest.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $latest) {
+            Write-Error "DalamudPackager did not produce latest.zip under bin/Release. Check the Release build output."
+            exit 1
+          }
+          $pluginZip = Join-Path $latest.DirectoryName "$env:PRETTYFLY_VERSION.zip"
+          Copy-Item -Force $latest.FullName $pluginZip
+          "PLUGIN_ZIP=$pluginZip" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Packaged $pluginZip"
+
+      - name: Upload artifact (dry-run only)
+        if: env.DRY_RUN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prettyfly-${{ env.PRETTYFLY_VERSION }}-dry-run
+          path: ${{ env.PLUGIN_ZIP }}
+          if-no-files-found: error
+
+      - name: Bump csproj version on main
+        if: env.DRY_RUN != 'true'
+        shell: pwsh
+        run: |
+          git fetch origin main
+          git checkout main
+          git pull --ff-only origin main
+          $csproj = "PrettyFly.csproj"
+          $content = Get-Content $csproj -Raw
+          $content = $content -replace '<AssemblyVersion>[^<]+</AssemblyVersion>',           "<AssemblyVersion>$env:PRETTYFLY_VERSION</AssemblyVersion>"
+          $content = $content -replace '<FileVersion>[^<]+</FileVersion>',                   "<FileVersion>$env:PRETTYFLY_VERSION</FileVersion>"
+          $content = $content -replace '<InformationalVersion>[^<]+</InformationalVersion>', "<InformationalVersion>$env:PRETTYFLY_VERSION</InformationalVersion>"
+          Set-Content -Path $csproj -Value $content -NoNewline
+          $changed = git status --porcelain $csproj
+          if (-not $changed) {
+            Write-Host "csproj already at $env:PRETTYFLY_VERSION; nothing to commit"
+          } else {
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add $csproj
+            git commit -m "chore: bump version to $env:PRETTYFLY_VERSION [skip ci]"
+            git push origin main
+          }
+
+      - name: Publish PrettyFly release
+        if: env.DRY_RUN != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.HILDAWARE_PAT }}
+        run: |
+          gh release create $env:PRETTYFLY_VERSION `
+            --repo Hildaware/PrettyFly `
+            --title $env:PRETTYFLY_VERSION `
+            --notes "PrettyFly $env:PRETTYFLY_VERSION" `
+            $env:PLUGIN_ZIP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "RELEASE_URL=https://github.com/Hildaware/PrettyFly/releases/tag/$env:PRETTYFLY_VERSION" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Update index.json on Hildaware/xiv
+        if: env.DRY_RUN != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.HILDAWARE_PAT }}
+        run: |
+          $xivPath = Join-Path $env:RUNNER_TEMP "xiv"
+          git clone "https://x-access-token:$env:GH_TOKEN@github.com/Hildaware/xiv.git" $xivPath
+          Push-Location $xivPath
+
+          $indexPath = "index.json"
+          $download = "https://github.com/Hildaware/PrettyFly/releases/download/$env:PRETTYFLY_VERSION/$env:PRETTYFLY_VERSION.zip"
+
+          $raw = Get-Content $indexPath -Raw
+          $entries = @($raw | ConvertFrom-Json)
+
+          $entry = $entries | Where-Object { $_.InternalName -eq 'PrettyFly' } | Select-Object -First 1
+          if ($null -eq $entry) {
+            Write-Host "No existing PrettyFly entry; appending."
+            $entry = [pscustomobject]@{
+              Author              = "Sel"
+              Name                = "PrettyFly"
+              AssemblyVersion     = $env:PRETTYFLY_VERSION
+              Punchline           = "Full FlyText replacement. No more spammy messages!"
+              Description         = "Full replacement for the default 'FlyText' (Scrolling text like damage, healing, etc). Fully customize the position (including above nameplate!), color, animation style, and much more!"
+              InternalName        = "PrettyFly"
+              RepoUrl             = "https://github.com/Hildaware/PrettyFly"
+              IsHide              = $false
+              IsTestingExclusive  = $false
+              ApplicableVersion   = "any"
+              DownloadLinkInstall = $download
+              DownloadLinkTesting = $download
+              DownloadLinkUpdate  = $download
+              IconUrl             = "https://hildaware.github.io/PrettyFly/media/icon.png"
+            }
+            $entries += $entry
+          } else {
+            $entry.AssemblyVersion     = $env:PRETTYFLY_VERSION
+            $entry.DownloadLinkInstall = $download
+            $entry.DownloadLinkTesting = $download
+            $entry.DownloadLinkUpdate  = $download
+          }
+
+          $json = ConvertTo-Json -InputObject $entries -Depth 10
+          Set-Content -Path $indexPath -Value $json -Encoding utf8 -NoNewline
+
+          $changed = git status --porcelain $indexPath
+          if (-not $changed) {
+            Write-Host "index.json already at $env:PRETTYFLY_VERSION; skipping push"
+            "XIV_COMMIT_URL=(no change)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          } else {
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add $indexPath
+            git commit -m "Update PrettyFly to $env:PRETTYFLY_VERSION"
+            git push origin HEAD:main
+            $sha = git rev-parse HEAD
+            "XIV_COMMIT_URL=https://github.com/Hildaware/xiv/commit/$sha" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+          Pop-Location
+
+      - name: Write job summary
+        shell: pwsh
+        run: |
+          if ($env:DRY_RUN -eq 'true') {
+            $summary = @"
+          ## Dry run: PrettyFly $env:PRETTYFLY_VERSION
+
+          Built and packaged ``$env:PRETTYFLY_VERSION.zip`` (uploaded as a workflow artifact on this run page). No cross-repo writes were performed.
+
+          When you're ready for a real release, push ``release/<version>`` from main (or re-run this workflow with ``dry_run=false``).
+          "@
+          } else {
+            $summary = @"
+          ## PrettyFly $env:PRETTYFLY_VERSION released
+
+          | Artifact | Location |
+          |---|---|
+          | Plugin release | $env:RELEASE_URL |
+          | index.json commit | $env:XIV_COMMIT_URL |
+          "@
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $summary
