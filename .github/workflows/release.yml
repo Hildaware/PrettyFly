@@ -131,7 +131,7 @@ jobs:
         if: env.DRY_RUN != 'true'
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.HILDAWARE_PAT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create $env:PRETTYFLY_VERSION `
             --repo Hildaware/PrettyFly `
