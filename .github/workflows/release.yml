@@ -54,6 +54,23 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Download Dalamud distribution
+        shell: pwsh
+        run: |
+          # The csproj resolves DalamudLibPath from $DALAMUD_HOME when set; otherwise it
+          # expects ../dalamud/ relative to the project, which doesn't exist on a CI runner.
+          $dalamudDir = Join-Path $env:RUNNER_TEMP "dalamud"
+          $zip = Join-Path $env:RUNNER_TEMP "dalamud-dist.zip"
+          Invoke-WebRequest -Uri "https://goatcorp.github.io/dalamud-distrib/latest.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dalamudDir -Force
+          Remove-Item $zip
+          if (-not (Test-Path (Join-Path $dalamudDir "Dalamud.dll"))) {
+            Write-Error "Dalamud.dll not found after extracting distrib. Layout may have changed."
+            exit 1
+          }
+          "DALAMUD_HOME=$dalamudDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Dalamud refs staged at $dalamudDir"
+
       - name: Build Release with version override
         shell: pwsh
         run: |
