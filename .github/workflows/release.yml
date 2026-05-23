@@ -174,7 +174,7 @@ jobs:
               DownloadLinkInstall = $download
               DownloadLinkTesting = $download
               DownloadLinkUpdate  = $download
-              IconUrl             = "https://hildaware.github.io/PrettyFly/media/icon.png"
+              IconUrl             = "https://hildaware.github.io/Hilda/media/prettyFly.png"
             }
             $entries += $entry
           } else {
